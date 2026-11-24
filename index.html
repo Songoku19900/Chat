@@ -1224,7 +1224,9 @@ header {
 }
 
 .carte-appel {
-    width: min(92vw, 390px);
+    width: min(94vw, 760px);
+    max-height: 84dvh;
+    overflow-y: auto;
     padding: 28px 22px;
     border-radius: 22px;
     background: white;
@@ -1287,8 +1289,42 @@ header {
     width: 100%;
 }
 
-.audio-distant {
-    display: none;
+.audio-distant { display: none; }
+.btn-appel-video {
+    margin-left: 8px; min-width: 44px; min-height: 44px;
+    padding: 8px 12px; border: 0; border-radius: 12px;
+    background: #dbeafe; color: #1d4ed8; font-size: 18px;
+    font-weight: bold; cursor: pointer;
+}
+.btn-appel-video:hover { background: #bfdbfe; }
+.zone-videos-appel {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 10px; margin: 0 0 18px;
+}
+.cadre-video-appel {
+    position: relative; min-width: 0; overflow: hidden;
+    border-radius: 14px; background: #0f172a; aspect-ratio: 4 / 3;
+}
+.cadre-video-appel video {
+    display: block; width: 100%; height: 100%; object-fit: cover;
+}
+.cadre-video-appel small {
+    position: absolute; left: 8px; bottom: 8px;
+    padding: 4px 7px; border-radius: 7px;
+    background: rgba(0,0,0,.65); color: white; font-size: 11px;
+}
+.actions-controles-video {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    justify-content: center; margin: 0 0 14px;
+}
+.actions-controles-video button {
+    min-height: 40px; padding: 8px 11px; border-radius: 10px;
+    background: #e2e8f0; color: #1e293b; font-weight: bold;
+}
+.actions-controles-video button.desactive { background: #fee2e2; color: #b91c1c; }
+@media (max-width: 420px) {
+    .zone-videos-appel { grid-template-columns: 1fr; }
+    .cadre-video-appel { aspect-ratio: 16 / 10; }
 }
 
 @media (max-width: 750px) {
@@ -3282,6 +3318,10 @@ let peerConnectionAppel = null;
 let fluxMicroAppel = null;
 
 let audioDistantAppel = null;
+let videoLocaleAppel = null;
+let videoDistanteAppel = null;
+let appelModeVideo = false;
+let fluxVideoDistantAppel = null;
 
 let fenetreAppel = null;
 
@@ -6707,18 +6747,21 @@ function afficherEnteteConversation(
     boutonAppel.addEventListener(
         "click",
         function() {
-
-            lancerAppel(
-                profil
-            );
-
+            lancerAppel(profil, false);
         }
     );
 
+    entete.appendChild(boutonAppel);
 
-    entete.appendChild(
-        boutonAppel
-    );
+    const boutonAppelVideo = document.createElement("button");
+    boutonAppelVideo.className = "btn-appel-video";
+    boutonAppelVideo.type = "button";
+    boutonAppelVideo.title = "Lancer un appel vidéo";
+    boutonAppelVideo.textContent = "🎥";
+    boutonAppelVideo.addEventListener("click", function() {
+        lancerAppel(profil, true);
+    });
+    entete.appendChild(boutonAppelVideo);
 
 
     listeMessages.appendChild(
@@ -7792,6 +7835,37 @@ function afficherFenetreAppel(
         statut;
 
 
+    let zoneVideos = null;
+
+    if (appelModeVideo) {
+        zoneVideos = document.createElement("div");
+        zoneVideos.className = "zone-videos-appel";
+
+        const cadreLocal = document.createElement("div");
+        cadreLocal.className = "cadre-video-appel";
+        videoLocaleAppel = document.createElement("video");
+        videoLocaleAppel.autoplay = true;
+        videoLocaleAppel.muted = true;
+        videoLocaleAppel.playsInline = true;
+        const etiquetteLocale = document.createElement("small");
+        etiquetteLocale.textContent = "Moi";
+        cadreLocal.appendChild(videoLocaleAppel);
+        cadreLocal.appendChild(etiquetteLocale);
+
+        const cadreDistant = document.createElement("div");
+        cadreDistant.className = "cadre-video-appel";
+        videoDistanteAppel = document.createElement("video");
+        videoDistanteAppel.autoplay = true;
+        videoDistanteAppel.playsInline = true;
+        const etiquetteDistante = document.createElement("small");
+        etiquetteDistante.textContent = pseudo;
+        cadreDistant.appendChild(videoDistanteAppel);
+        cadreDistant.appendChild(etiquetteDistante);
+
+        zoneVideos.appendChild(cadreLocal);
+        zoneVideos.appendChild(cadreDistant);
+    }
+
     const actions =
         document.createElement("div");
 
@@ -7880,13 +7954,51 @@ function afficherFenetreAppel(
         nom
     );
 
-    carte.appendChild(
-        texteStatut
-    );
+    carte.appendChild(texteStatut);
 
-    carte.appendChild(
-        actions
-    );
+    if (zoneVideos) {
+        carte.appendChild(zoneVideos);
+
+        const controles = document.createElement("div");
+        controles.className = "actions-controles-video";
+
+        const boutonCamera = document.createElement("button");
+        boutonCamera.type = "button";
+        boutonCamera.textContent = "📷 Caméra";
+        boutonCamera.addEventListener("click", function() {
+            const piste = fluxMicroAppel && fluxMicroAppel.getVideoTracks()[0];
+            if (!piste) return;
+            piste.enabled = !piste.enabled;
+            boutonCamera.classList.toggle("desactive", !piste.enabled);
+            boutonCamera.textContent = piste.enabled ? "📷 Caméra" : "🚫 Caméra coupée";
+        });
+
+        const boutonMicro = document.createElement("button");
+        boutonMicro.type = "button";
+        boutonMicro.textContent = "🎙️ Micro";
+        boutonMicro.addEventListener("click", function() {
+            const piste = fluxMicroAppel && fluxMicroAppel.getAudioTracks()[0];
+            if (!piste) return;
+            piste.enabled = !piste.enabled;
+            boutonMicro.classList.toggle("desactive", !piste.enabled);
+            boutonMicro.textContent = piste.enabled ? "🎙️ Micro" : "🔇 Micro coupé";
+        });
+
+        controles.appendChild(boutonCamera);
+        controles.appendChild(boutonMicro);
+        carte.appendChild(controles);
+
+        if (fluxMicroAppel && videoLocaleAppel) {
+            videoLocaleAppel.srcObject = fluxMicroAppel;
+            videoLocaleAppel.play().catch(() => {});
+        }
+        if (videoDistanteAppel && fluxVideoDistantAppel) {
+            videoDistanteAppel.srcObject = fluxVideoDistantAppel;
+            videoDistanteAppel.play().catch(() => {});
+        }
+    }
+
+    carte.appendChild(actions);
 
     fenetreAppel.appendChild(
         carte
@@ -7936,43 +8048,35 @@ function creerConnexionWebRTC() {
         );
 
 
-    peerConnectionAppel.ontrack =
-        function(event) {
+    peerConnectionAppel.ontrack = function(event) {
+        if (!event.streams || !event.streams[0]) return;
+        const fluxDistant = event.streams[0];
 
-            if (
-                !audioDistantAppel
-            ) {
-
-                audioDistantAppel =
-                    document.createElement("audio");
-
-                audioDistantAppel.className =
-                    "audio-distant";
-
-                audioDistantAppel.autoplay =
-                    true;
-
-                audioDistantAppel.playsInline =
-                    true;
-
-                document.body.appendChild(
-                    audioDistantAppel
+        if (appelModeVideo) {
+            fluxVideoDistantAppel = fluxDistant;
+            if (!videoDistanteAppel && fenetreAppel) {
+                afficherFenetreAppel(
+                    appelActuelProfil ? appelActuelProfil.pseudo : "Correspondant",
+                    "🟢 Appel vidéo connecté",
+                    false
                 );
-
             }
-
-
-            if (
-                event.streams &&
-                event.streams[0]
-            ) {
-
-                audioDistantAppel.srcObject =
-                    event.streams[0];
-
+            if (videoDistanteAppel) {
+                videoDistanteAppel.srcObject = fluxDistant;
+                videoDistanteAppel.play().catch(() => {});
             }
-
-        };
+        } else {
+            if (!audioDistantAppel) {
+                audioDistantAppel = document.createElement("audio");
+                audioDistantAppel.className = "audio-distant";
+                audioDistantAppel.autoplay = true;
+                audioDistantAppel.playsInline = true;
+                document.body.appendChild(audioDistantAppel);
+            }
+            audioDistantAppel.srcObject = fluxDistant;
+            audioDistantAppel.play().catch(() => {});
+        }
+    };
 
 
     peerConnectionAppel.onicecandidate =
@@ -8033,29 +8137,22 @@ function creerConnexionWebRTC() {
 }
 
 
-async function preparerMicroAppel() {
+async function preparerMicroAppel(modeVideo = false) {
 
-    if (
-        !navigator.mediaDevices ||
-        !navigator.mediaDevices.getUserMedia
-    ) {
-
-        alert(
-            "Ton navigateur ne permet pas les appels audio."
-        );
-
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Les appels nécessitent un navigateur compatible et une page HTTPS.");
         return false;
-
     }
 
-
     try {
-
-        fluxMicroAppel =
-            await navigator.mediaDevices.getUserMedia({
-                audio: true,
-                video: false
-            });
+        fluxMicroAppel = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: modeVideo ? {
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+                facingMode: "user"
+            } : false
+        });
 
 
     } catch (error) {
@@ -8063,7 +8160,9 @@ async function preparerMicroAppel() {
         console.error(error);
 
         alert(
-            "Impossible d'utiliser le micro. Autorise le microphone dans ton navigateur."
+            modeVideo
+                ? "Impossible d'accéder au micro ou à la caméra. Vérifie les autorisations du navigateur."
+                : "Impossible d'utiliser le micro. Autorise le microphone dans ton navigateur."
         );
 
         return false;
@@ -8342,7 +8441,8 @@ async function traiterSignalAppel(
 ========================================================= */
 
 async function lancerAppel(
-    profil
+    profil,
+    modeVideo = false
 ) {
 
     if (
@@ -8402,14 +8502,17 @@ async function lancerAppel(
     }
 
 
+    appelModeVideo = Boolean(modeVideo);
+
     const microPret =
-        await preparerMicroAppel();
+        await preparerMicroAppel(appelModeVideo);
 
 
     if (
         !microPret
     ) {
 
+        appelModeVideo = false;
         return;
 
     }
@@ -8475,7 +8578,7 @@ async function lancerAppel(
 
     afficherFenetreAppel(
         profil.pseudo,
-        "Appel en cours...",
+        appelModeVideo ? "🎥 Appel vidéo en cours..." : "Appel en cours...",
         false
     );
 
@@ -8516,11 +8619,9 @@ async function lancerAppel(
         await envoyerSignalAppel(
             "offer",
             {
-                type:
-                    offre.type,
-
-                sdp:
-                    offre.sdp
+                type: offre.type,
+                sdp: offre.sdp,
+                mode: appelModeVideo ? "video" : "audio"
             }
         );
 
@@ -8695,21 +8796,6 @@ async function accepterAppel() {
     }
 
 
-    const microPret =
-        await preparerMicroAppel();
-
-
-    if (
-        !microPret
-    ) {
-
-        nettoyerAppelLocal();
-
-        return;
-
-    }
-
-
     const {
         data: signaux,
         error: erreurSignaux
@@ -8753,6 +8839,15 @@ async function accepterAppel() {
     const offre =
         signaux[0].contenu;
 
+    appelModeVideo = offre.mode === "video";
+
+    const microPret =
+        await preparerMicroAppel(appelModeVideo);
+
+    if (!microPret) {
+        await terminerAppel("terminee", true);
+        return;
+    }
 
     creerConnexionWebRTC();
 
@@ -8820,7 +8915,7 @@ async function accepterAppel() {
 
         afficherFenetreAppel(
             appelActuelProfil.pseudo,
-            "🟢 Appel connecté",
+            appelModeVideo ? "🟢 Appel vidéo connecté" : "🟢 Appel connecté",
             false
         );
 
@@ -9088,6 +9183,21 @@ async function nettoyerAppelLocal() {
             null;
 
     }
+
+    if (videoLocaleAppel) {
+        videoLocaleAppel.pause();
+        videoLocaleAppel.srcObject = null;
+        videoLocaleAppel = null;
+    }
+
+    if (videoDistanteAppel) {
+        videoDistanteAppel.pause();
+        videoDistanteAppel.srcObject = null;
+        videoDistanteAppel = null;
+    }
+
+    appelModeVideo = false;
+    fluxVideoDistantAppel = null;
 
 
     appelActuelId =
