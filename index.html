@@ -8,6 +8,10 @@
 <title>Chat</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Chat">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -2596,6 +2600,27 @@ body.mode-sombre .btn-quitter-jeu {
     }
 }
 
+
+/* =========================================================
+   INSTALLATION / RACCOURCI PWA
+========================================================= */
+#btnInstallerApp {
+    min-height: 42px;
+    padding: 9px 12px;
+    border: 1px solid #c7d2fe;
+    border-radius: 10px;
+    background: #eef2ff;
+    color: #3730a3;
+    font-weight: bold;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#btnInstallerApp:hover { background: #e0e7ff; }
+#btnInstallerApp:disabled { opacity: .65; cursor: default; }
+@media (max-width: 700px) {
+    #btnInstallerApp { min-height: 42px; }
+}
+
 </style>
 
 </head>
@@ -2699,6 +2724,8 @@ body.mode-sombre .btn-quitter-jeu {
     </div>
 
     <button id="btnActiverPush" type="button" aria-pressed="false" style="padding:9px 12px;background:#f3f4f6;color:#374151;border:1px solid #d1d5db;border-radius:10px;font-weight:bold;">🔕 Notifications désactivées</button>
+
+    <button id="btnInstallerApp" type="button" title="Ajouter Chat à l’écran d’accueil">📲 Mettre en raccourci</button>
 
     <button id="btnModeSombre" type="button" aria-pressed="false" title="Changer le thème">🌙 Mode sombre</button>
 
@@ -2928,10 +2955,13 @@ const client =
     );
 
 /* =========================================================
-   NOTIFICATIONS PUSH WEB
+   PWA + NOTIFICATIONS PUSH WEB
 ========================================================= */
 const VAPID_PUBLIC_KEY = "BGbQ2VFKX535jVwzFk-ENrj6E80EsCuSO8HGIzaZlwdMEI1Y5f29lcqvJ__Qh3EeLUo7uDJ882gxBrJrNwpSTJE";
 let registrationServiceWorker = null;
+let evenementInstallationEnAttente = null;
+let initialisationPWAEffectuee = false;
+let ecouteSynchronisationPushInstallee = false;
 
 function base64UrlToUint8Array(base64String) {
     const padding = "=".repeat((4 - base64String.length % 4) % 4);
@@ -2940,13 +2970,174 @@ function base64UrlToUint8Array(base64String) {
     return Uint8Array.from([...rawData].map(char => char.charCodeAt(0)));
 }
 
-async function enregistrerServiceWorkerPush() {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-        throw new Error("Les notifications push ne sont pas prises en charge par ce navigateur.");
+async function enregistrerServiceWorkerPWA() {
+    if (!("serviceWorker" in navigator)) {
+        throw new Error("Ce navigateur ne prend pas en charge les applications web installables.");
     }
+
     registrationServiceWorker = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
     await navigator.serviceWorker.ready;
+
+    // Demande au navigateur de vérifier s'il existe une nouvelle version du SW.
+    if (registrationServiceWorker && typeof registrationServiceWorker.update === "function") {
+        registrationServiceWorker.update().catch(function(error) {
+            console.warn("Mise à jour du service worker ignorée :", error);
+        });
+    }
+
     return registrationServiceWorker;
+}
+
+async function enregistrerServiceWorkerPush() {
+    if (!("PushManager" in window) || !("Notification" in window)) {
+        throw new Error("Les notifications push ne sont pas prises en charge par ce navigateur.");
+    }
+    return await enregistrerServiceWorkerPWA();
+}
+
+function estApplicationInstallee() {
+    return window.matchMedia("(display-mode: standalone)").matches ||
+        window.matchMedia("(display-mode: fullscreen)").matches ||
+        navigator.standalone === true;
+}
+
+function afficherAideRaccourci() {
+    const ua = navigator.userAgent || "";
+    let message = "Pour ajouter Chat à tes raccourcis :\n\n";
+
+    if (/iPhone|iPad|iPod/i.test(ua)) {
+        message += "Sur iPhone ou iPad : ouvre Chat dans Safari, appuie sur le bouton Partager, puis sur « Sur l’écran d’accueil » et enfin « Ajouter ».";
+    } else if (/Android/i.test(ua)) {
+        message += "Sur Android : ouvre Chat dans Chrome, appuie sur ⋮, puis choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».";
+    } else {
+        message += "Sur ordinateur : dans Chrome ou Edge, ouvre le menu du navigateur et choisis « Installer Chat » ou « Installer cette application ». Si cette option n’apparaît pas, ajoute la page aux favoris ou crée un raccourci depuis le navigateur.";
+    }
+
+    alert(message);
+}
+
+function initialiserInstallationPWA() {
+    if (initialisationPWAEffectuee) return;
+    initialisationPWAEffectuee = true;
+
+    const bouton = document.getElementById("btnInstallerApp");
+    if (!bouton) return;
+
+    if (estApplicationInstallee()) {
+        bouton.textContent = "✅ Chat installé";
+        bouton.disabled = true;
+        bouton.title = "Chat est déjà installé sur cet appareil";
+    }
+
+    window.addEventListener("beforeinstallprompt", function(event) {
+        event.preventDefault();
+        evenementInstallationEnAttente = event;
+        if (!estApplicationInstallee()) {
+            bouton.textContent = "📲 Installer Chat";
+            bouton.disabled = false;
+        }
+    });
+
+    window.addEventListener("appinstalled", function() {
+        evenementInstallationEnAttente = null;
+        bouton.textContent = "✅ Chat installé";
+        bouton.disabled = true;
+    });
+
+    bouton.addEventListener("click", async function() {
+        if (estApplicationInstallee()) {
+            bouton.textContent = "✅ Chat installé";
+            bouton.disabled = true;
+            return;
+        }
+
+        if (evenementInstallationEnAttente) {
+            const promptEvent = evenementInstallationEnAttente;
+            evenementInstallationEnAttente = null;
+            try {
+                await promptEvent.prompt();
+                const choix = await promptEvent.userChoice;
+                if (choix && choix.outcome === "accepted") {
+                    bouton.textContent = "✅ Chat installé";
+                    bouton.disabled = true;
+                } else {
+                    bouton.textContent = "📲 Mettre en raccourci";
+                }
+            } catch (error) {
+                console.warn("Installation PWA non disponible :", error);
+                afficherAideRaccourci();
+            }
+            return;
+        }
+
+        afficherAideRaccourci();
+    });
+}
+
+async function enregistrerAbonnementPushDansSupabase(subscription) {
+    if (!utilisateur || !utilisateur.id || !subscription) return false;
+
+    const json = subscription.toJSON();
+    const endpoint = json.endpoint;
+    const p256dh = json.keys && json.keys.p256dh;
+    const auth = json.keys && json.keys.auth;
+
+    if (!endpoint || !p256dh || !auth) {
+        throw new Error("L’abonnement de notification est incomplet. Réactive les notifications.");
+    }
+
+    const { error } = await client
+        .from("notifications_push")
+        .upsert({
+            utilisateur_id: utilisateur.id,
+            endpoint: endpoint,
+            p256dh: p256dh,
+            auth: auth
+        }, { onConflict: "endpoint" });
+
+    if (error) throw error;
+
+    localStorage.setItem("notifications_push_active", "1");
+    mettreAJourBoutonNotificationsPush(true);
+    return true;
+}
+
+async function synchroniserAbonnementPush(silencieux = true) {
+    if (!utilisateur || !utilisateur.id) return false;
+    if (!("Notification" in window) || Notification.permission !== "granted") {
+        localStorage.setItem("notifications_push_active", "0");
+        mettreAJourBoutonNotificationsPush(false);
+        return false;
+    }
+
+    try {
+        const registration = await enregistrerServiceWorkerPush();
+        let subscription = await registration.pushManager.getSubscription();
+
+        // Si le navigateur a perdu l'abonnement mais conserve l'autorisation,
+        // on tente de le recréer sans réafficher de demande de permission.
+        if (!subscription) {
+            try {
+                subscription = await registration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: base64UrlToUint8Array(VAPID_PUBLIC_KEY)
+                });
+            } catch (erreurAbonnement) {
+                console.warn("Le navigateur demande une nouvelle action pour réactiver le push :", erreurAbonnement);
+                localStorage.setItem("notifications_push_active", "0");
+                mettreAJourBoutonNotificationsPush(false);
+                return false;
+            }
+        }
+
+        return await enregistrerAbonnementPushDansSupabase(subscription);
+    } catch (error) {
+        console.warn("Synchronisation des notifications push impossible :", error);
+        if (!silencieux) {
+            alert("Impossible de rétablir les notifications : " + (error.message || error));
+        }
+        return false;
+    }
 }
 
 async function activerNotificationsPush() {
@@ -2956,9 +3147,17 @@ async function activerNotificationsPush() {
     if (bouton) bouton.disabled = true;
 
     try {
-        const permission = await Notification.requestPermission();
+        if (!("Notification" in window)) {
+            throw new Error("Les notifications ne sont pas disponibles dans ce navigateur.");
+        }
+
+        // Le navigateur n'affiche la demande que suite à une action de l'utilisateur.
+        const permission = Notification.permission === "default"
+            ? await Notification.requestPermission()
+            : Notification.permission;
+
         if (permission !== "granted") {
-            throw new Error("Permission de notification refusée.");
+            throw new Error("La permission est refusée. Autorise les notifications dans les réglages du navigateur ou de l'appareil.");
         }
 
         const registration = await enregistrerServiceWorkerPush();
@@ -2971,34 +3170,13 @@ async function activerNotificationsPush() {
             });
         }
 
-        const json = subscription.toJSON();
-        const endpoint = json.endpoint;
-        const p256dh = json.keys && json.keys.p256dh;
-        const auth = json.keys && json.keys.auth;
-
-        if (!endpoint || !p256dh || !auth) {
-            throw new Error("Abonnement push incomplet.");
-        }
-
-        const { error } = await client
-            .from("notifications_push")
-            .upsert({
-                utilisateur_id: utilisateur.id,
-                endpoint: endpoint,
-                p256dh: p256dh,
-                auth: auth
-            }, { onConflict: "endpoint" });
-
-        if (error) throw error;
-
-        localStorage.setItem("notifications_push_active", "1");
-        mettreAJourBoutonNotificationsPush(true);
-
-        console.log("✅ Notifications push activées");
+        await enregistrerAbonnementPushDansSupabase(subscription);
+        console.log("Notifications push activées et synchronisées.");
     } catch (error) {
         console.error("Erreur notifications push :", error);
-        alert("Impossible d'activer les notifications : " + error.message);
+        alert("Impossible d'activer les notifications : " + (error.message || error));
         if (bouton) bouton.disabled = false;
+        mettreAJourBoutonNotificationsPush(false);
     }
 }
 
@@ -3010,46 +3188,37 @@ async function desactiverNotificationsPush() {
 
     try {
         let subscription = null;
-
         if ("serviceWorker" in navigator && "PushManager" in window) {
             try {
-                const registration = await enregistrerServiceWorkerPush();
+                const registration = await enregistrerServiceWorkerPWA();
                 subscription = await registration.pushManager.getSubscription();
-            } catch (e) {
-                console.warn("Impossible de récupérer l'abonnement push :", e);
+            } catch (error) {
+                console.warn("Impossible de récupérer l'abonnement push :", error);
             }
         }
 
         if (subscription) {
-            const endpoint = subscription.endpoint;
-
             const { error } = await client
                 .from("notifications_push")
                 .delete()
                 .eq("utilisateur_id", utilisateur.id)
-                .eq("endpoint", endpoint);
-
+                .eq("endpoint", subscription.endpoint);
             if (error) throw error;
-
             await subscription.unsubscribe();
         } else {
-            // Nettoyage des anciens abonnements de ce compte si le navigateur
-            // ne retrouve plus l'abonnement local.
             const { error } = await client
                 .from("notifications_push")
                 .delete()
                 .eq("utilisateur_id", utilisateur.id);
-
             if (error) throw error;
         }
 
         localStorage.setItem("notifications_push_active", "0");
         mettreAJourBoutonNotificationsPush(false);
-
-        console.log("🔕 Notifications push désactivées");
+        console.log("Notifications push désactivées.");
     } catch (error) {
         console.error("Erreur désactivation notifications push :", error);
-        alert("Impossible de désactiver les notifications : " + error.message);
+        alert("Impossible de désactiver les notifications : " + (error.message || error));
         if (bouton) bouton.disabled = false;
     }
 }
@@ -3059,7 +3228,6 @@ function mettreAJourBoutonNotificationsPush(actif) {
     if (!bouton) return;
 
     bouton.disabled = false;
-
     if (actif) {
         bouton.textContent = "🔔 Notifications activées";
         bouton.style.background = "#dcfce7";
@@ -3079,49 +3247,43 @@ function mettreAJourBoutonNotificationsPush(actif) {
 
 async function basculerNotificationsPush() {
     const actif = localStorage.getItem("notifications_push_active") === "1";
-
-    if (actif) {
-        await desactiverNotificationsPush();
-    } else {
-        await activerNotificationsPush();
-    }
+    if (actif) await desactiverNotificationsPush();
+    else await activerNotificationsPush();
 }
 
 async function initialiserNotificationsPush() {
     const bouton = document.getElementById("btnActiverPush");
     if (!bouton) return;
 
-    bouton.addEventListener("click", basculerNotificationsPush);
+    if (!bouton.dataset.pushListener) {
+        bouton.dataset.pushListener = "1";
+        bouton.addEventListener("click", basculerNotificationsPush);
+    }
 
-    const actifSauvegarde = localStorage.getItem("notifications_push_active") === "1";
-    mettreAJourBoutonNotificationsPush(actifSauvegarde);
-
-    // Si le navigateur a encore un abonnement push, on garde l'état activé.
-    if ("Notification" in window && Notification.permission === "granted") {
-        try {
-            await enregistrerServiceWorkerPush();
-            const subscription = await registrationServiceWorker.pushManager.getSubscription();
-
-            if (subscription && utilisateur) {
-                const json = subscription.toJSON();
-
-                if (json.endpoint && json.keys && json.keys.p256dh && json.keys.auth) {
-                    const { error } = await client.from("notifications_push").upsert({
-                        utilisateur_id: utilisateur.id,
-                        endpoint: json.endpoint,
-                        p256dh: json.keys.p256dh,
-                        auth: json.keys.auth
-                    }, { onConflict: "endpoint" });
-
-                    if (!error) {
-                        localStorage.setItem("notifications_push_active", "1");
-                        mettreAJourBoutonNotificationsPush(true);
-                    }
-                }
+    if (!ecouteSynchronisationPushInstallee) {
+        ecouteSynchronisationPushInstallee = true;
+        const relancer = function() {
+            if (document.visibilityState === "visible" && utilisateur && utilisateur.id) {
+                synchroniserAbonnementPush(true);
             }
-        } catch (error) {
-            console.warn("Push non initialisé automatiquement :", error);
-        }
+        };
+        document.addEventListener("visibilitychange", relancer);
+        window.addEventListener("focus", relancer);
+        window.addEventListener("online", relancer);
+    }
+
+    if (!("Notification" in window)) {
+        mettreAJourBoutonNotificationsPush(false);
+        bouton.title = "Les notifications push ne sont pas prises en charge par ce navigateur";
+        return;
+    }
+
+    if (Notification.permission === "granted") {
+        const actif = await synchroniserAbonnementPush(true);
+        if (!actif) mettreAJourBoutonNotificationsPush(false);
+    } else {
+        localStorage.setItem("notifications_push_active", "0");
+        mettreAJourBoutonNotificationsPush(false);
     }
 }
 
@@ -10838,6 +11000,13 @@ function initialiserModeSombre() {
 }
 
 initialiserModeSombre();
+initialiserInstallationPWA();
+
+// Enregistre le service worker dès l’ouverture pour rendre le site installable.
+// Aucune demande d’autorisation de notification n’est faite automatiquement.
+enregistrerServiceWorkerPWA().catch(function(error) {
+    console.warn("Service worker PWA indisponible :", error);
+});
 
 
 /* =========================================================
