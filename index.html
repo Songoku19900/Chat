@@ -3679,11 +3679,7 @@ async function utilisateurEstBanni() {
         const dateBan = new Date(profil.banni_jusqu_a);
 
         if (dateBan > new Date()) {
-            alert(
-                "🚫 Ton compte est banni jusqu'au " +
-                dateBan.toLocaleString("fr-FR") +
-                "."
-            );
+            afficherBlocageTotalBan(profil.banni_jusqu_a);
             return true;
         }
     }
@@ -3919,8 +3915,41 @@ async function connecter() {
    OUVRIR APPLICATION
 ========================================================= */
 
+let canalSurveillanceSanction = null;
+let compteBanniSession = false;
+
+function afficherBlocageTotalBan(dateFin) {
+    if (compteBanniSession) return;
+    compteBanniSession = true;
+    try { if (appelEnCours) terminerAppel("terminee", true); } catch(e) {}
+    if (canalSurveillanceSanction) {
+        try { client.removeChannel(canalSurveillanceSanction); } catch(e) {}
+        canalSurveillanceSanction = null;
+    }
+    application.style.display = "none";
+    connexion.style.display = "flex";
+    afficherErreur("🚫 Ton compte est banni jusqu'au " + new Date(dateFin).toLocaleString("fr-FR") + ". Toutes les fonctionnalités sont bloquées.");
+    inputPseudo.value = "";
+    inputMotDePasse.value = "";
+    localStorage.removeItem("compte_chat");
+}
+
+function surveillerBannissement() {
+    if (!utilisateur) return;
+    if (canalSurveillanceSanction) client.removeChannel(canalSurveillanceSanction);
+    canalSurveillanceSanction = client.channel("surveillance-ban-" + utilisateur.id)
+        .on("postgres_changes", {
+            event: "UPDATE", schema: "public", table: "profils",
+            filter: "id=eq." + utilisateur.id
+        }, payload => {
+            const fin = payload.new?.banni_jusqu_a;
+            if (fin && new Date(fin) > new Date()) afficherBlocageTotalBan(fin);
+        }).subscribe();
+}
+
 async function ouvrirApplication(profil) {
 
+    compteBanniSession = false;
     utilisateur = profil;
 
     pseudoActuel = profil.pseudo;
@@ -3960,6 +3989,7 @@ async function ouvrirApplication(profil) {
         "none";
 
 
+    surveillerBannissement();
     await demarrerPresence();
 
     await initialiserEcouteAppels();
@@ -5011,7 +5041,11 @@ async function enregistrerJournalModeration(action, cibleId = null, ciblePseudo 
 async function verifierMute() {
     if (!utilisateur) return false;
     const { data, error } = await client.from("profils").select("muet_jusqu_a").eq("id", utilisateur.id).maybeSingle();
-    if (error) return false;
+    if (error) {
+        console.error("Vérification du mute impossible :", error);
+        alert("Impossible de vérifier ta sanction mute. Réessaie dans un instant.");
+        return true;
+    }
     muetJusquA = data?.muet_jusqu_a || null;
     if (muetJusquA && new Date(muetJusquA) > new Date()) {
         alert("🔇 Tu es temporairement muet jusqu'au " + new Date(muetJusquA).toLocaleString("fr-FR") + ".");
@@ -5092,8 +5126,8 @@ async function afficherModeration() {
       </div>
       <input id="rechercheModo" class="champ modo-recherche" placeholder="🔎 Rechercher un utilisateur...">
       <div class="modo-ligne"><select class="champ" id="modoUtilisateur"><option value="">Choisir un utilisateur...</option>${autres.map(p=>`<option value="${p.id}">@${p.pseudo} — ${nomGrade(p.grade||"arrivant")}</option>`).join("")}</select></div>
-      <div class="modo-ligne"><select class="champ" id="modoDuree"><option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option><option value="720">30 jours</option><option value="0">Débannir</option></select><button class="btn-danger-modo" id="btnBannirUtilisateur">🚫 Bannir</button></div>
-      <div class="modo-ligne"><select class="champ" id="modoDureeMute"><option value="1">Mute 1 heure</option><option value="24">Mute 24 heures</option><option value="168">Mute 7 jours</option><option value="0">Retirer le mute</option></select><button class="btn-outil-modo" id="btnMuteUtilisateur">🔇 Mute</button></div>
+      <div class="modo-ligne"><select class="champ" id="modoDuree"><option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option><option value="720">30 jours</option><option value="0">Débannir</option></select><button class="btn-danger-modo" id="btnBannirUtilisateur">🚫 Ban total</button></div>
+      <div class="modo-ligne"><select class="champ" id="modoDureeMute"><option value="1">Mute 1 heure</option><option value="24">Mute 24 heures</option><option value="168">Mute 7 jours</option><option value="0">Retirer le mute</option></select><button class="btn-outil-modo" id="btnMuteUtilisateur">🔇 Mute chat</button></div>
       ${estChef()?`<div class="modo-ligne"><select class="champ" id="modoGrade"><option value="arrivant">👤 Arrivant</option><option value="membre">🟢 Membre</option><option value="admin">🔵 Admin</option><option value="chef">🟣 Chef</option>${estFondateur()?'<option value="fondateur">👑 Fondateur</option>':''}</select><button class="btn-admin-modo" id="btnChangerGrade">🎖️ Changer le grade</button></div>`:''}
       <div id="listeModeration"></div><div id="zoneOutilModeration"></div></div>`;
     document.getElementById("btnBannirUtilisateur").onclick=()=>modererBannissement();
@@ -5399,6 +5433,7 @@ btnClassement.addEventListener("click", afficherClassement);
 
 async function afficherJeux() {
 
+    if (await utilisateurEstBanni()) return;
     fermerConversationPrivee();
     changerBoutonActif(btnJeux);
 
@@ -6136,6 +6171,12 @@ async function afficherChoixAdversaireJeu(type) {
 }
 
 async function inviterJeuGenerique(type, adversaireId) {
+    if (await utilisateurEstBanni()) return;
+    const { data: adversaire } = await client.from("profils").select("banni_jusqu_a").eq("id", adversaireId).maybeSingle();
+    if (adversaire?.banni_jusqu_a && new Date(adversaire.banni_jusqu_a) > new Date()) {
+        alert("Cette personne est actuellement bannie.");
+        return;
+    }
     const etat = initialiserEtatJeu(type);
     const {data,error}=await client.from("parties_jeux").insert({type_jeu:type,joueur_1:utilisateur.id,joueur_2:adversaireId,statut:"invitation",tour:utilisateur.id,etat:etat}).select().single();
     if(error){alert("Impossible d'envoyer l'invitation : "+error.message); console.error(error); return;}
@@ -6174,6 +6215,7 @@ async function chargerInvitationsJeuxSupplementaires(){
 }
 
 async function accepterInvitationJeu(id){
+    if (await utilisateurEstBanni()) return;
     const {data,error}=await client.from("parties_jeux").update({statut:"en_cours",tour:null}).eq("id",id).eq("joueur_2",utilisateur.id).eq("statut","invitation").select().single();
     if(error){alert("Impossible d'accepter la partie : "+error.message);return;}
     data.tour=data.joueur_1; partieJeuActuelle=data; typeJeuActuel=data.type_jeu; joueurJeuActuel=utilisateur.id;
@@ -7212,6 +7254,7 @@ async function envoyerMessagePrive(
     contenu
 ) {
 
+    if (await verifierMute() || await utilisateurEstBanni()) return;
     if (!utilisateur) {
         return;
     }
@@ -7296,6 +7339,7 @@ async function envoyerMessagePrive(
 
 async function envoyerVocalPublic(blob) {
 
+    if (await verifierMute()) return;
     if (await utilisateurEstBanni()) {
         if (typeof btnVocal !== "undefined" && btnVocal) btnVocal.disabled = false;
         if (typeof btnImage !== "undefined" && btnImage) btnImage.disabled = false;
@@ -7389,6 +7433,7 @@ async function envoyerVocalGroupe(blob) {
 
 async function envoyerImageGroupe(fichier) {
     if (!groupeActuel || !utilisateur || !fichier) return;
+    if (await verifierMute()) return;
     if (await utilisateurEstBanni()) return;
 
     try {
@@ -7426,6 +7471,8 @@ async function envoyerImageGroupe(fichier) {
 ========================================================= */
 
 async function demarrerOuArreterVocal() {
+
+    if (await verifierMute() || await utilisateurEstBanni()) return;
 
     if (enregistrementVocal) {
 
@@ -7688,6 +7735,7 @@ async function envoyerImagePrive(
     fichier
 ) {
 
+    if (await verifierMute()) return;
     if (await utilisateurEstBanni()) {
         if (typeof btnVocal !== "undefined" && btnVocal) btnVocal.disabled = false;
         if (typeof btnImage !== "undefined" && btnImage) btnImage.disabled = false;
@@ -8607,6 +8655,14 @@ async function lancerAppel(
     modeVideo = false
 ) {
 
+    if (await utilisateurEstBanni()) return;
+    if (!profil) return;
+    const { data: cibleSanction } = await client.from("profils").select("banni_jusqu_a").eq("id", profil.id).maybeSingle();
+    if (cibleSanction?.banni_jusqu_a && new Date(cibleSanction.banni_jusqu_a) > new Date()) {
+        alert("Cette personne est actuellement bannie.");
+        return;
+    }
+
     if (
         !utilisateur ||
         !profil
@@ -8814,6 +8870,11 @@ async function recevoirAppelEntrant(
     appel
 ) {
 
+    if (await utilisateurEstBanni()) {
+        if (appel?.id) await client.from("appels").update({statut:"refusee"}).eq("id", appel.id);
+        return;
+    }
+
     if (
         !utilisateur ||
         !appel
@@ -8918,6 +8979,11 @@ async function recevoirAppelEntrant(
 
 
 async function accepterAppel() {
+
+    if (await utilisateurEstBanni()) {
+        await terminerAppel("refusee", true);
+        return;
+    }
 
     if (
         !appelActuelId ||
@@ -9988,6 +10054,7 @@ async function supprimerMessageGroupe(id, forceModeration = false) {
 
 async function envoyerMessageGroupe(contenu) {
     if (!groupeActuel || !utilisateur) return;
+    if (await verifierMute() || await utilisateurEstBanni()) return;
     btnEnvoyer.disabled = true;
     const { error } = await client.from("messages_groupes").insert({ groupe_id: groupeActuel.id, auteur_id: utilisateur.id, pseudo: pseudoActuel, texte: contenu });
     if (error) { alert("Impossible d'envoyer le message du groupe : " + error.message); console.error(error); }
