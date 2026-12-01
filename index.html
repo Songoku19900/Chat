@@ -2621,6 +2621,27 @@ body.mode-sombre .btn-quitter-jeu {
     #btnInstallerApp { min-height: 42px; }
 }
 
+
+
+/* =========================================================
+   CENTRE DES NOUVEAUTES CHAT
+========================================================= */
+.grille-extras{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:16px 0}
+.carte-extra{background:var(--blanc);border:1px solid var(--bordure);border-radius:16px;padding:17px;box-shadow:var(--ombre);display:flex;flex-direction:column;gap:9px;min-width:0}
+.carte-extra h3{margin:0;font-size:16px}.carte-extra p{margin:0;color:var(--texte-secondaire);font-size:13px;line-height:1.45;flex:1}
+.carte-extra button,.extra-bouton{min-height:42px;padding:9px 13px;border:0;border-radius:10px;background:var(--primaire);color:#fff;font-weight:bold;cursor:pointer}
+.extra-secondaire{background:var(--primaire-clair)!important;color:var(--primaire)!important}
+.extra-form{background:var(--blanc);border:1px solid var(--bordure);border-radius:15px;padding:16px;margin:12px 0;display:grid;gap:10px}
+.extra-form input,.extra-form textarea,.extra-form select{width:100%;padding:12px;border:1px solid var(--bordure);border-radius:10px;background:var(--fond);color:var(--texte);font:inherit}
+.extra-form textarea{min-height:85px;resize:vertical}
+.extra-ligne{background:var(--blanc);border:1px solid var(--bordure);border-radius:12px;padding:13px;margin:9px 0;overflow-wrap:anywhere}
+.extra-ligne small{color:var(--texte-secondaire)}
+.extra-entete{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 15px}
+.extra-entete button{min-height:40px;padding:8px 12px;border-radius:9px;background:var(--primaire-clair);color:var(--primaire);font-weight:bold}
+.extra-etat{font-size:13px;color:var(--texte-secondaire);min-height:18px}
+.extra-fichier{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media(max-width:750px){.grille-extras{grid-template-columns:1fr}.extra-form{padding:12px}}
+
 </style>
 
 </head>
@@ -2780,6 +2801,12 @@ body.mode-sombre .btn-quitter-jeu {
         <button id="btnGroupes">
             <span>👨‍👩‍👧‍👦</span>
             <span>Groupes</span>
+        </button>
+
+
+        <button id="btnExtras">
+            <span>✨</span>
+            <span>Nouveautés</span>
         </button>
 
 
@@ -8196,6 +8223,12 @@ function afficherFenetreAppel(
 
         controles.appendChild(boutonCamera);
         controles.appendChild(boutonMicro);
+        const boutonEcran = document.createElement("button");
+        boutonEcran.type = "button";
+        boutonEcran.textContent = "🖥️ Partager mon écran";
+        boutonEcran.addEventListener("click", function() { partagerEcranAppel(boutonEcran); });
+        controles.appendChild(boutonEcran);
+
         carte.appendChild(controles);
 
         if (fluxMicroAppel && videoLocaleAppel) {
@@ -11085,6 +11118,156 @@ verifierConnexionSauvegardee();
 document.addEventListener("keydown",function(e){
     if(e.key==="Escape") fermerProfilPublic();
 });
+
+
+
+/* =========================================================
+   NOUVEAUTES CHAT - INTERFACE EN ATTENTE DES TABLES SQL
+   Les données de ces modules seront stockées dans extras_chat.
+========================================================= */
+const EXTRA_MODULES = {
+    groupes: {titre:"👥 Amélioration des groupes", description:"Outils supplémentaires pour organiser tes groupes, leurs membres et leurs discussions."},
+    tournois: {titre:"🏆 Tournois en équipe", description:"Crée un tournoi, choisis un jeu et rassemble des joueurs dans des équipes."},
+    fichiers: {titre:"📎 Partage de fichiers", description:"Dépose des documents et partage-les dans l’espace Chat."},
+    ecran: {titre:"🖥️ Partage d’écran", description:"Partage ton écran pendant un appel vidéo individuel."},
+    programmes: {titre:"🕒 Messages programmés", description:"Prépare un message pour une date et une heure futures."},
+    dessins: {titre:"🎨 Concours de dessin", description:"Lance un concours et publie un dessin pour participer."},
+    evenements: {titre:"📅 Événements", description:"Annonce une activité, une rencontre ou une soirée jeux."},
+    appels: {titre:"🎙️ Appels de groupe", description:"Prépare des salons d’appel pour discuter à plusieurs."},
+    boutique: {titre:"🛍️ Boutique virtuelle", description:"Découvre les objets virtuels proposés sur Chat."},
+    jeux: {titre:"🎮 Plus de jeux", description:"Découvre de nouveaux petits défis et jeux à ajouter à Chat."}
+};
+
+function afficherNouveautesChat(){
+    fermerConversationPrivee();
+    fermerGroupe();
+    if(typeof fermerFenetreAppel === "function" && appelEnCours){
+        // On ne ferme jamais un appel en cours en changeant simplement de page.
+    }
+    zoneEnvoi.style.display="none";
+    changerBoutonActif(document.getElementById("btnExtras"));
+    titrePage.textContent="✨ Nouveautés de Chat";
+    descriptionPage.textContent="Les nouvelles fonctionnalités de ton application.";
+    listeMessages.innerHTML=`
+      <div class="extra-entete"><b>Centre des nouveautés</b><span class="extra-etat">Certaines fonctions nécessitent les nouvelles tables Supabase qui seront ajoutées dans le prochain script SQL.</span></div>
+      <div class="grille-extras">
+        ${Object.entries(EXTRA_MODULES).map(([id,m])=>`<article class="carte-extra"><h3>${m.titre}</h3><p>${m.description}</p><button type="button" data-extra="${id}">Ouvrir</button></article>`).join("")}
+      </div>
+      <div class="extra-ligne"><b>ℹ️ Important</b><br><small>Cette version HTML prépare les écrans et les fonctions côté navigateur. Le stockage partagé, les droits d’accès et l’envoi automatique des messages programmés seront activés avec le script SQL et sa configuration.</small></div>`;
+    listeMessages.querySelectorAll("[data-extra]").forEach(b=>b.addEventListener("click",()=>ouvrirModuleExtra(b.dataset.extra)));
+}
+
+function extraEchapper(v){
+    return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function extraRetour(){afficherNouveautesChat();}
+
+async function chargerElementsExtra(type){
+    const zone=document.getElementById("listeElementsExtra");
+    if(!zone) return;
+    zone.innerHTML='<div class="message-vide">Chargement...</div>';
+    const {data,error}=await client.from("extras_chat").select("id,type,titre,description,auteur_pseudo,donnees,created_at").eq("type",type).order("created_at",{ascending:false}).limit(50);
+    if(error){
+        zone.innerHTML=`<div class="extra-ligne">Les données ne sont pas encore disponibles. Le script SQL à venir créera la table nécessaire.<br><small>${extraEchapper(error.message)}</small></div>`;
+        return;
+    }
+    if(!data?.length){zone.innerHTML='<div class="message-vide">Aucun élément pour le moment. Tu peux être le premier à en créer un !</div>';return;}
+    zone.innerHTML=data.map(x=>`<article class="extra-ligne"><b>${extraEchapper(x.titre||"Sans titre")}</b><p>${extraEchapper(x.description||"")}</p><small>Par @${extraEchapper(x.auteur_pseudo||"inconnu")} · ${x.created_at?new Date(x.created_at).toLocaleString("fr-FR"):""}</small>${x.donnees?.date?`<p>📅 ${extraEchapper(new Date(x.donnees.date).toLocaleString("fr-FR"))}</p>`:""}${x.donnees?.url?`<p><a href="${extraEchapper(x.donnees.url)}" target="_blank" rel="noopener">Ouvrir le fichier</a></p>`:""}</article>`).join("");
+}
+
+function extraFormulaire(type,options={}){
+    const zone=document.getElementById("formulaireExtra");
+    if(!zone)return;
+    const besoinDate=["evenement","tournoi","programme"].includes(type);
+    const besoinJeu=type==="tournoi";
+    zone.innerHTML=`<form class="extra-form" id="formExtra"><label><b>${options.label||"Nom / titre"}</b><input id="extraTitre" maxlength="90" required placeholder="${options.placeholder||"Donne un titre"}"></label><label><b>Description</b><textarea id="extraDescription" maxlength="1200" placeholder="Ajoute quelques détails..."></textarea></label>${besoinJeu?'<label><b>Jeu du tournoi</b><select id="extraJeu"><option>Morpion</option><option>Puissance 4</option><option>Pierre-feuille-ciseaux</option><option>Quiz</option><option>Autre</option></select></label>':''}${besoinDate?`<label><b>${type==="programme"?"Date et heure d’envoi":"Date et heure"}</b><input id="extraDate" type="datetime-local" required min="${new Date(Date.now()+60000).toISOString().slice(0,16)}"></label>`:""}<button class="extra-bouton" type="submit">${options.bouton||"Publier"}</button><div class="extra-etat" id="etatExtra" aria-live="polite"></div></form>`;
+    document.getElementById("formExtra").addEventListener("submit",async e=>{
+        e.preventDefault();
+        if(!utilisateur){alert("Connecte-toi d'abord.");return;}
+        if(await utilisateurEstBanni())return;
+        if(["evenement","tournoi","programme"].includes(type)&&type==="programme"&&new Date(document.getElementById("extraDate").value)<=new Date()){alert("Choisis une date future.");return;}
+        const btn=e.currentTarget.querySelector("button[type=submit]");btn.disabled=true;
+        const donnees={};
+        const date=document.getElementById("extraDate");if(date?.value)donnees.date=new Date(date.value).toISOString();
+        const jeu=document.getElementById("extraJeu");if(jeu)donnees.jeu=jeu.value;
+        const {error}=await client.from("extras_chat").insert({type,titre:document.getElementById("extraTitre").value.trim(),description:document.getElementById("extraDescription").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees});
+        btn.disabled=false;
+        const etat=document.getElementById("etatExtra");
+        if(error){etat.textContent="En attente du script SQL : "+error.message;return;}
+        etat.textContent="Publié !";e.currentTarget.reset();await chargerElementsExtra(type);
+    });
+}
+
+async function ouvrirModuleExtra(id){
+    const m=EXTRA_MODULES[id];if(!m)return;
+    titrePage.textContent=m.titre;descriptionPage.textContent=m.description;
+    const types={tournois:"tournoi",programmes:"programme",dessins:"dessin",evenements:"evenement",boutique:"boutique",appels:"salon_appel",groupes:"outil_groupe",fichiers:"fichier"};
+    const type=types[id];
+    let formulaire="";
+    if(id==="groupes")formulaire='<div class="extra-ligne">Les outils de groupes existants restent disponibles dans l’onglet <b>Groupes</b>. Les paramètres supplémentaires et les rôles avancés seront reliés à Supabase après l’ajout SQL.</div>';
+    else if(id==="ecran")formulaire='<div class="extra-ligne"><b>Partage d’écran</b><p>Cette fonction est disponible pendant un appel vidéo individuel. Ouvre une conversation privée, démarre un appel vidéo puis utilise le bouton « Partager mon écran » dans la fenêtre d’appel.</p></div>';
+    else if(id==="fichiers")formulaire='<form class="extra-form" id="formFichier"><label><b>Choisir un fichier (20 Mo maximum)</b><input id="extraFichier" type="file" required></label><button class="extra-bouton" type="submit">Envoyer le fichier</button><div id="etatExtra" class="extra-etat"></div></form>';
+    else if(id==="dessins")formulaire='<form class="extra-form" id="formDessin"><label><b>Titre du dessin</b><input id="extraTitreDessin" maxlength="90" required></label><label><b>Image du dessin</b><input id="extraImageDessin" type="file" accept="image/*" required></label><label><b>Description (facultatif)</b><textarea id="extraDescDessin" maxlength="800"></textarea></label><button class="extra-bouton">Participer au concours</button><div id="etatExtra" class="extra-etat"></div></form>';
+    else if(id==="jeux")formulaire='<div class="grille-extras"><article class="carte-extra"><h3>🧠 Quiz express</h3><p>Réponds à cinq questions de culture générale.</p><button id="btnQuizExtra">Jouer</button></article><article class="carte-extra"><h3>🔤 Mot mystère</h3><p>Retrouve un mot mélangé.</p><button id="btnMotExtra">Jouer</button></article><article class="carte-extra"><h3>🎯 Nombre secret</h3><p>Devine un nombre entre 1 et 50.</p><button id="btnNombreExtra">Jouer</button></article></div><div id="zoneMiniJeu"></div>';
+    else formulaire='<div id="formulaireExtra"></div>';
+    listeMessages.innerHTML=`<div class="extra-entete"><button type="button" id="retourExtras">← Nouveautés</button><b>${m.titre}</b></div>${formulaire}${type?'<h3>Éléments publiés</h3><div id="listeElementsExtra"></div>':''}`;
+    document.getElementById("retourExtras").onclick=extraRetour;
+    if(["tournois","programmes","evenements","boutique","appels","groupes"].includes(id))extraFormulaire(type,{bouton:id==="programmes"?"Programmer le message":id==="appels"?"Créer le salon":id==="tournois"?"Créer le tournoi":"Publier"});
+    if(type)await chargerElementsExtra(type);
+    if(id==="fichiers")document.getElementById("formFichier").addEventListener("submit",envoyerFichierExtra);
+    if(id==="dessins")document.getElementById("formDessin").addEventListener("submit",envoyerDessinExtra);
+    if(id==="jeux")initialiserMiniJeuxExtra();
+}
+
+async function envoyerFichierExtra(e){
+    e.preventDefault();const f=document.getElementById("extraFichier").files[0];const etat=document.getElementById("etatExtra");
+    if(!f||!utilisateur)return;if(f.size>20*1024*1024){etat.textContent="Fichier trop volumineux (20 Mo maximum).";return;}
+    const b=e.currentTarget.querySelector("button");b.disabled=true;etat.textContent="Envoi...";
+    try{
+        const nom=utilisateur.id+"/partage-"+Date.now()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+        const up=await client.storage.from("fichiers-chat").upload(nom,f,{contentType:f.type||"application/octet-stream",upsert:false});if(up.error)throw up.error;
+        const url=client.storage.from("fichiers-chat").getPublicUrl(nom).data.publicUrl;
+        const {error}=await client.from("extras_chat").insert({type:"fichier",titre:f.name,description:"Fichier partagé",auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url,nom:f.name,taille:f.size,mime:f.type}});if(error)throw error;
+        etat.textContent="Fichier envoyé.";document.getElementById("formFichier").reset();await chargerElementsExtra("fichier");
+    }catch(err){etat.textContent="En attente de la configuration SQL/Storage : "+err.message;}finally{b.disabled=false;}
+}
+
+async function envoyerDessinExtra(e){
+    e.preventDefault();const f=document.getElementById("extraImageDessin").files[0];const etat=document.getElementById("etatExtra");if(!f||!utilisateur)return;
+    if(!f.type.startsWith("image/")){etat.textContent="Choisis une image.";return;}if(f.size>8*1024*1024){etat.textContent="Image trop grande (8 Mo maximum).";return;}
+    const b=e.currentTarget.querySelector("button");b.disabled=true;etat.textContent="Envoi du dessin...";
+    try{const nom=utilisateur.id+"/dessin-"+Date.now()+"."+(f.name.split(".").pop()||"png");const up=await client.storage.from("fichiers-chat").upload(nom,f,{contentType:f.type});if(up.error)throw up.error;const url=client.storage.from("fichiers-chat").getPublicUrl(nom).data.publicUrl;const {error}=await client.from("extras_chat").insert({type:"dessin",titre:document.getElementById("extraTitreDessin").value.trim(),description:document.getElementById("extraDescDessin").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url}});if(error)throw error;etat.textContent="Participation envoyée !";e.currentTarget.reset();await chargerElementsExtra("dessin");}catch(err){etat.textContent="En attente de la configuration SQL/Storage : "+err.message;}finally{b.disabled=false;}
+}
+
+function initialiserMiniJeuxExtra(){
+ const zone=document.getElementById("zoneMiniJeu");
+ document.getElementById("btnNombreExtra").onclick=()=>{const n=1+Math.floor(Math.random()*50);let essais=0;zone.innerHTML='<div class="extra-form"><b>🎯 Nombre secret</b><p>Entre un nombre entre 1 et 50.</p><input id="guessExtra" type="number" min="1" max="50"><button id="guessBtnExtra" class="extra-bouton">Valider</button><p id="guessInfoExtra"></p></div>';document.getElementById("guessBtnExtra").onclick=()=>{const v=Number(document.getElementById("guessExtra").value);essais++;document.getElementById("guessInfoExtra").textContent=v===n?`Bravo ! Trouvé en ${essais} essai(s).`:(v<n?"C'est plus !":"C'est moins !");};};
+ document.getElementById("btnMotExtra").onclick=()=>{const mots=["ordinateur","chocolat","musique","internet","aventure"];const mot=mots[Math.floor(Math.random()*mots.length)];const melange=mot.split("").sort(()=>Math.random()-.5).join("");zone.innerHTML=`<div class="extra-form"><b>🔤 Mot mystère</b><p>Retrouve ce mot : <strong>${extraEchapper(melange)}</strong></p><input id="motReponseExtra" placeholder="Ta réponse"><button id="motBtnExtra" class="extra-bouton">Vérifier</button><p id="motInfoExtra"></p></div>`;document.getElementById("motBtnExtra").onclick=()=>document.getElementById("motInfoExtra").textContent=document.getElementById("motReponseExtra").value.trim().toLowerCase()===mot?"Bravo, bonne réponse !":"Ce n'est pas encore ça.";};
+ document.getElementById("btnQuizExtra").onclick=()=>{const qs=[{q:"Combien font 7 × 8 ?",a:["54","56","64"],r:1},{q:"Quelle planète est surnommée la planète rouge ?",a:["Mars","Vénus","Jupiter"],r:0},{q:"Combien y a-t-il de côtés à un hexagone ?",a:["5","6","8"],r:1},{q:"Quel est le langage utilisé pour structurer une page web ?",a:["CSS","HTML","SQL"],r:1},{q:"Quelle est la capitale de l'Italie ?",a:["Rome","Madrid","Athènes"],r:0}];let i=0,score=0;function q(){if(i>=qs.length){zone.innerHTML=`<div class="extra-ligne"><h3>Quiz terminé !</h3><p>Ton score : ${score}/${qs.length}</p><button id="reQuizExtra" class="extra-bouton">Rejouer</button></div>`;document.getElementById("reQuizExtra").onclick=()=>document.getElementById("btnQuizExtra").click();return;}const x=qs[i];zone.innerHTML=`<div class="extra-form"><b>Question ${i+1}/${qs.length}</b><p>${x.q}</p>${x.a.map((a,j)=>`<button class="extra-bouton" data-rep="${j}" style="margin:4px">${a}</button>`).join("")}<p id="quizInfoExtra"></p></div>`;zone.querySelectorAll("[data-rep]").forEach(b=>b.onclick=()=>{if(Number(b.dataset.rep)===x.r)score++;i++;q();});}q();};
+}
+
+/* Partage d'écran dans un appel vidéo individuel existant. */
+async function partagerEcranAppel(bouton){
+    if(!appelEnCours||!appelModeVideo||!peerConnectionAppel){alert("Démarre d'abord un appel vidéo individuel.");return;}
+    if(!navigator.mediaDevices?.getDisplayMedia){alert("Le partage d'écran n'est pas pris en charge par ce navigateur.");return;}
+    try{
+        const partage=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+        const piste=partage.getVideoTracks()[0];const sender=peerConnectionAppel.getSenders().find(x=>x.track?.kind==="video");
+        if(!sender){partage.getTracks().forEach(t=>t.stop());alert("Aucune piste vidéo disponible dans cet appel.");return;}
+        const ancienne=pisteVideoPartageOriginale || (fluxMicroAppel&&fluxMicroAppel.getVideoTracks()[0]) || null;
+        pisteVideoPartageOriginale=ancienne;
+        await sender.replaceTrack(piste);
+        if(videoLocaleAppel)videoLocaleAppel.srcObject=partage;
+        piste.onended=async()=>{try{const camera=pisteVideoPartageOriginale;if(camera&&camera.readyState==="live"){await sender.replaceTrack(camera);if(videoLocaleAppel)videoLocaleAppel.srcObject=fluxMicroAppel;}else{await sender.replaceTrack(null);}}catch(err){console.warn(err);}pisteVideoPartageOriginale=null;if(bouton)bouton.textContent="🖥️ Partager mon écran";};
+        if(bouton)bouton.textContent="⏹️ Arrêter le partage";
+    }catch(err){if(err.name!=="NotAllowedError")alert("Impossible de partager l'écran : "+err.message);}
+}
+let pisteVideoPartageOriginale=null;
+
+const boutonNouveautes=document.getElementById("btnExtras");
+if(boutonNouveautes)boutonNouveautes.addEventListener("click",afficherNouveautesChat);
+
 
 </script>
 
