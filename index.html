@@ -2644,6 +2644,12 @@ body.mode-sombre .btn-quitter-jeu {
 
 </style>
 
+
+<style>
+#btnFichierConversation,#btnProgrammerConversation{flex:0 0 auto;min-width:42px;border:0;border-radius:10px;padding:9px 11px;background:var(--fond-secondaire, #252b36);color:var(--texte, #fff);cursor:pointer}
+#btnFichierConversation:disabled{opacity:.55;cursor:wait}
+</style>
+
 </head>
 
 
@@ -2804,15 +2810,24 @@ body.mode-sombre .btn-quitter-jeu {
         </button>
 
 
-        <button id="btnExtras">
-            <span>✨</span>
-            <span>Nouveautés</span>
-        </button>
-
-
         <button id="btnJeux">
             <span>🎮</span>
-            <span>Jeux</span>
+            <span>Jeux & activités</span>
+        </button>
+
+        <button id="btnSessionsVocales" type="button">
+            <span>🎙️</span>
+            <span>Sessions vocales</span>
+        </button>
+
+        <button id="btnBoutique" type="button">
+            <span>🛍️</span>
+            <span>Boutique</span>
+        </button>
+
+        <button id="btnEvenements" type="button">
+            <span>📅</span>
+            <span>Événements</span>
         </button>
 
 
@@ -2915,6 +2930,11 @@ body.mode-sombre .btn-quitter-jeu {
                 accept="image/*"
                 style="display: none;"
             >
+
+            <button id="btnFichierConversation" type="button" title="Joindre un fichier">📎</button>
+            <input id="inputFichierConversation" type="file" style="display:none">
+
+            <button id="btnProgrammerConversation" type="button" title="Programmer un message">🕒</button>
 
             <span id="statutVocal"></span>
 
@@ -3628,7 +3648,7 @@ if (btnOuvrirMenu && menuNavigation) {
         btnOuvrirMenu.innerHTML = ouvert ? "✕ <span>Fermer</span>" : "☰ <span>Menu</span>";
     });
 
-    [btnAccueil, btnDiscussion, btnAmis, btnGroupes, btnJeux, btnClassement, btnModeration]
+    [btnAccueil, btnDiscussion, btnAmis, btnGroupes, btnJeux, document.getElementById("btnSessionsVocales"), document.getElementById("btnBoutique"), document.getElementById("btnEvenements"), btnClassement, btnModeration]
         .filter(Boolean)
         .forEach(btn => btn.addEventListener("click", () => {
             if (window.innerWidth <= 750) {
@@ -5048,6 +5068,65 @@ async function envoyerMessage() {
 
 
 /* =========================================================
+   PIECES JOINTES ET MESSAGES PROGRAMMES DANS LES CONVERSATIONS
+========================================================= */
+const boutonFichierConversation = document.getElementById("btnFichierConversation");
+const inputFichierConversation = document.getElementById("inputFichierConversation");
+const boutonProgrammerConversation = document.getElementById("btnProgrammerConversation");
+
+if (boutonFichierConversation && inputFichierConversation) {
+    boutonFichierConversation.addEventListener("click", () => inputFichierConversation.click());
+    inputFichierConversation.addEventListener("change", async () => {
+        const fichier = inputFichierConversation.files?.[0];
+        if (!fichier) return;
+        if (!utilisateur) { alert("Connecte-toi pour envoyer un fichier."); inputFichierConversation.value=""; return; }
+        if (fichier.size > 20 * 1024 * 1024) { alert("Le fichier dépasse la limite de 20 Mo."); inputFichierConversation.value=""; return; }
+        boutonFichierConversation.disabled = true;
+        const ancienTexte = boutonFichierConversation.textContent;
+        boutonFichierConversation.textContent = "⏳";
+        try {
+            const nomNettoye = fichier.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+            const chemin = `${utilisateur.id}/conversation-${Date.now()}-${nomNettoye}`;
+            const resultat = await client.storage.from("fichiers-chat").upload(chemin, fichier, {contentType:fichier.type || "application/octet-stream", upsert:false});
+            if (resultat.error) throw resultat.error;
+            const url = client.storage.from("fichiers-chat").getPublicUrl(chemin).data.publicUrl;
+            inputMessage.value = `📎 ${fichier.name} : ${url}`;
+            await envoyerMessage();
+        } catch (erreur) {
+            alert("Impossible d'envoyer le fichier : " + (erreur?.message || erreur));
+        } finally {
+            boutonFichierConversation.disabled = false;
+            boutonFichierConversation.textContent = ancienTexte || "📎";
+            inputFichierConversation.value = "";
+        }
+    });
+}
+
+/* Le message programmé est conservé dans extras_chat. L'envoi automatique
+   après fermeture du navigateur demandera une fonction serveur Supabase.
+   Tant que l'onglet reste ouvert, un rappel indique le message à envoyer. */
+if (boutonProgrammerConversation) {
+    boutonProgrammerConversation.addEventListener("click", async () => {
+        if (!utilisateur) { alert("Connecte-toi d'abord."); return; }
+        const texte = inputMessage.value.trim();
+        if (!texte) { alert("Écris d'abord ton message dans la zone de saisie."); inputMessage.focus(); return; }
+        const dateTexte = prompt("Date et heure d'envoi (AAAA-MM-JJ HH:MM). Laisse l'onglet ouvert pour recevoir le rappel :", "");
+        if (!dateTexte) return;
+        const date = new Date(dateTexte.replace(" ", "T"));
+        if (Number.isNaN(date.getTime()) || date <= new Date()) { alert("Choisis une date future valide."); return; }
+        const cible = groupeActuel ? {type:"groupe", id:groupeActuel.id, nom:groupeActuel.nom} : conversationActuelle ? {type:"prive", id:conversationActuelle.id, nom:conversationActuelle.pseudo || conversationActuelle.nom || "conversation privée"} : {type:"general", id:null, nom:"Général"};
+        const {error} = await client.from("extras_chat").insert({
+            type:"programme", titre:texte.slice(0,90), description:"Message programmé",
+            auteur_id:utilisateur.id, auteur_pseudo:pseudoActuel,
+            donnees:{message:texte, date:date.toISOString(), cible}
+        });
+        if (error) { alert("Impossible d'enregistrer le message programmé : " + error.message); return; }
+        inputMessage.value = "";
+        alert("Message programmé enregistré. Pour l'instant, il ne sera pas envoyé automatiquement si tu fermes le site : cette partie nécessitera une fonction serveur.");
+    });
+}
+
+/* =========================================================
    MODERATION
 ========================================================= */
 
@@ -5465,7 +5544,7 @@ async function afficherJeux() {
     changerBoutonActif(btnJeux);
 
     titrePage.textContent = "🎮 Jeux en ligne";
-    descriptionPage.textContent = "Choisis un jeu puis choisis avec quel pote tu veux jouer.";
+    descriptionPage.textContent = "Jeux, tournois et concours de dessin réunis au même endroit.";
     zoneEnvoi.style.display = "none";
 
     if (partieMorpionActuelle && partieMorpionActuelle.statut !== "terminee" && partieMorpionActuelle.statut !== "refusee") {
@@ -5479,6 +5558,11 @@ async function afficherJeux() {
     }
 
     listeMessages.innerHTML = `
+        <div class="grille-extras" style="margin-bottom:18px">
+          <article class="carte-extra"><h3>🏆 Tournois</h3><p>Crée et consulte les tournois proposés.</p><button type="button" id="ouvrirTournois">Ouvrir les tournois</button></article>
+          <article class="carte-extra"><h3>🎨 Concours de dessin</h3><p>Publie un dessin et découvre les participations.</p><button type="button" id="ouvrirDessins">Ouvrir les concours</button></article>
+          <article class="carte-extra"><h3>🧠 Mini-jeux</h3><p>Quiz, mot mystère et nombre secret.</p><button type="button" id="ouvrirMiniJeux">Mini-jeux</button></article>
+        </div>
         <div class="grille-jeux">
             <div class="carte-jeu"><h3>❌⭕ Morpion</h3><p>Joue en ligne avec un pote.</p><button class="btn-jeu" id="btnJeuMorpion">Choisir un pote</button></div>
             <div class="carte-jeu"><h3>✊📄✂️ Pierre-feuille-ciseaux</h3><p>Choisis ton coup et affronte ton pote.</p><button class="btn-jeu" id="btnJeuPfc">Choisir un pote</button></div>
@@ -5487,6 +5571,10 @@ async function afficherJeux() {
         </div>
         <div id="listeInvitationsJeu" class="liste-invitations-jeu"></div>
     `;
+
+    document.getElementById("ouvrirTournois").addEventListener("click",()=>ouvrirModuleExtra("tournois"));
+    document.getElementById("ouvrirDessins").addEventListener("click",()=>ouvrirModuleExtra("dessins"));
+    document.getElementById("ouvrirMiniJeux").addEventListener("click",()=>ouvrirModuleExtra("jeux"));
 
     document.getElementById("btnJeuMorpion").addEventListener("click", afficherChoixAdversaireMorpion);
     document.getElementById("btnJeuPfc").addEventListener("click", function(){ afficherChoixAdversaireJeu("pfc"); });
@@ -8229,6 +8317,12 @@ function afficherFenetreAppel(
         boutonEcran.addEventListener("click", function() { partagerEcranAppel(boutonEcran); });
         controles.appendChild(boutonEcran);
 
+        const boutonEnregistrer = document.createElement("button");
+        boutonEnregistrer.type = "button";
+        boutonEnregistrer.textContent = "⏺️ Enregistrer l'écran";
+        boutonEnregistrer.addEventListener("click", function(){ basculerEnregistrementAppel(boutonEnregistrer); });
+        controles.appendChild(boutonEnregistrer);
+
         carte.appendChild(controles);
 
         if (fluxMicroAppel && videoLocaleAppel) {
@@ -9783,6 +9877,19 @@ async function creerGroupe() {
     if (error) { console.error(error); msg.textContent = "❌ " + error.message; return; }
     const { error: errMembre } = await client.from("groupes_membres").insert({ groupe_id: groupe.id, profil_id: utilisateur.id, role: "proprietaire" });
     if (errMembre) { console.error(errMembre); msg.textContent = "❌ " + errMembre.message; return; }
+    const ajouterPhoto=confirm("Veux-tu ajouter une photo de profil au groupe maintenant ?");
+    if(ajouterPhoto){
+        const input=document.createElement("input");input.type="file";input.accept="image/*";input.style.display="none";document.body.appendChild(input);
+        const fichier=await new Promise(resolve=>{input.onchange=()=>resolve(input.files?.[0]||null);input.click();});input.remove();
+        if(fichier){
+            if(fichier.size>5*1024*1024){alert("La photo doit faire moins de 5 Mo.");}
+            else{const ext=(fichier.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"")||"jpg";const path="groupes/"+groupe.id+"/photo-"+Date.now()+"."+ext;
+                const up=await client.storage.from("images").upload(path,fichier,{contentType:fichier.type||"image/jpeg",upsert:true});
+                if(up.error)alert("Groupe créé, mais photo non envoyée : "+up.error.message);
+                else{const url=client.storage.from("images").getPublicUrl(path).data.publicUrl;const maj=await client.from("groupes").update({photo_url:url}).eq("id",groupe.id);if(maj.error)alert("Groupe créé, mais la colonne photo_url doit être configurée : "+maj.error.message);}
+            }
+        }
+    }
     await afficherGroupes();
 }
 
@@ -9844,78 +9951,41 @@ async function chargerMembresGroupe(groupeId) {
 
 async function afficherInviterGroupe(groupeId, membresIds) {
     if (!utilisateur) return;
-
-    const { data: ps, error: erreurProfils } = await client
-        .from("profils")
-        .select("id,pseudo,photo_url,couleur")
-        .neq("id", utilisateur.id)
-        .order("pseudo", { ascending: true });
-
-    if (erreurProfils) {
-        alert("Impossible de charger les utilisateurs : " + erreurProfils.message);
-        return;
+    const { data: ps, error } = await client.from("profils")
+        .select("id,pseudo,photo_url,couleur").neq("id", utilisateur.id).order("pseudo", {ascending:true});
+    if (error) { alert("Impossible de charger les utilisateurs : " + error.message); return; }
+    const deja = new Set((membresIds || []).map(String));
+    const disponibles = (ps || []).filter(p => !deja.has(String(p.id)));
+    if (!disponibles.length) { alert("Tous les utilisateurs sont déjà dans ce groupe."); return; }
+    document.getElementById("modalInviterGroupe")?.remove();
+    const modal=document.createElement("div"); modal.id="modalInviterGroupe";
+    modal.style.cssText="position:fixed;inset:0;z-index:10050;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px";
+    modal.innerHTML=`<div style="background:var(--fond-carte,#20242b);color:var(--texte);width:min(480px,100%);max-height:85vh;overflow:auto;border-radius:16px;padding:18px;box-shadow:0 12px 40px #0005"><h3 style="margin-top:0">➕ Inviter dans le groupe</h3><input id="rechercheInviteGroupe" class="champ" placeholder="Rechercher un pseudo…" style="width:100%;margin-bottom:10px"><div id="choixInvitesGroupe" style="display:grid;gap:7px;max-height:48vh;overflow:auto"></div><p id="etatInvitesGroupe" style="min-height:20px"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn-groupe-secondaire" id="annulerInvitesGroupe">Annuler</button><button type="button" class="btn-groupe" id="validerInvitesGroupe">Envoyer les invitations</button></div></div>`;
+    document.body.appendChild(modal);
+    const zone=modal.querySelector("#choixInvitesGroupe");
+    function afficherChoix(filtre=""){
+        const liste=disponibles.filter(x=>(x.pseudo||"").toLowerCase().includes(filtre.toLowerCase()));
+        zone.innerHTML=liste.length?liste.map(x=>`<label style="display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--bordure,#555);border-radius:10px;cursor:pointer"><input type="checkbox" value="${esc(String(x.id))}"><span style="width:34px;height:34px;border-radius:50%;overflow:hidden;background:${esc(x.couleur||'#64748b')};display:grid;place-items:center">${x.photo_url?`<img src="${esc(x.photo_url)}" style="width:100%;height:100%;object-fit:cover">`:'👤'}</span><b>@${esc(x.pseudo)}</b></label>`).join(""):'<p>Aucun utilisateur trouvé.</p>';
     }
-
-    const idsMembres = (membresIds || []).map(String);
-    const disponibles = (ps || []).filter(p => !idsMembres.includes(String(p.id)));
-
-    if (!disponibles.length) {
-        alert("Tous les utilisateurs sont déjà dans ce groupe.");
-        return;
-    }
-
-    const nom = prompt(
-        "Écris le pseudo de la personne à inviter :\n\n" +
-        disponibles.map(p => "@" + p.pseudo).join("\n")
-    );
-    if (!nom) return;
-
-    const recherche = nom.replace(/^@/, "").trim().toLowerCase();
-    const cible = disponibles.find(p => (p.pseudo || "").toLowerCase() === recherche);
-
-    if (!cible) {
-        alert("Utilisateur introuvable dans la liste.");
-        return;
-    }
-
-    const { data: invitationExistante, error: erreurInvitation } = await client
-        .from("groupes_invitations")
-        .select("id,statut")
-        .eq("groupe_id", groupeId)
-        .eq("invite_id", cible.id)
-        .eq("statut", "en_attente")
-        .maybeSingle();
-
-    if (erreurInvitation) {
-        alert("Impossible de vérifier l'invitation : " + erreurInvitation.message);
-        return;
-    }
-
-    if (invitationExistante) {
-        alert("Une invitation est déjà en attente pour @" + cible.pseudo + ".");
-        return;
-    }
-
-    const { error } = await client.from("groupes_invitations").insert({
-        groupe_id: groupeId,
-        inviteur_id: utilisateur.id,
-        invite_id: cible.id,
-        statut: "en_attente"
-    });
-
-    if (error) {
-        alert("Impossible d'inviter : " + error.message);
-        return;
-    }
-
-    await creerNotification(
-        cible.id,
-        "groupe_invitation",
-        "👥 Invitation à un groupe",
-        "@" + pseudoActuel + " t'a invité dans « " + groupeActuel.nom + " »."
-    );
-
-    alert("Invitation envoyée à @" + cible.pseudo + ".");
+    afficherChoix();
+    modal.querySelector("#rechercheInviteGroupe").addEventListener("input",e=>afficherChoix(e.target.value));
+    modal.querySelector("#annulerInvitesGroupe").onclick=()=>modal.remove();
+    modal.querySelector("#validerInvitesGroupe").onclick=async()=>{
+        const ids=[...zone.querySelectorAll('input[type="checkbox"]:checked')].map(x=>x.value);
+        const etat=modal.querySelector("#etatInvitesGroupe");
+        if(!ids.length){etat.textContent="Sélectionne au moins une personne.";return;}
+        const bouton=modal.querySelector("#validerInvitesGroupe");bouton.disabled=true;etat.textContent="Envoi…";
+        let envoyees=0;
+        for(const id of ids){
+            const cible=disponibles.find(x=>String(x.id)===id); if(!cible)continue;
+            const exist=await client.from("groupes_invitations").select("id").eq("groupe_id",groupeId).eq("invite_id",id).eq("statut","en_attente").maybeSingle();
+            if(exist.error){console.error(exist.error);continue;} if(exist.data)continue;
+            const ins=await client.from("groupes_invitations").insert({groupe_id:groupeId,inviteur_id:utilisateur.id,invite_id:id,statut:"en_attente"});
+            if(!ins.error){envoyees++;creerNotification(id,"groupe_invitation","👥 Invitation à un groupe","@"+pseudoActuel+" t'a invité dans « "+(groupeActuel?.nom||"un groupe")+" ».").catch(()=>{});}
+        }
+        if(envoyees){alert(envoyees+" invitation(s) envoyée(s) !");modal.remove();}
+        else{etat.textContent="Aucune invitation envoyée (déjà invité ou erreur).";bouton.disabled=false;}
+    };
 }
 
 async function retirerMembreGroupe(groupeId, profilId, pseudo) {
@@ -11127,41 +11197,26 @@ document.addEventListener("keydown",function(e){
 ========================================================= */
 const EXTRA_MODULES = {
     groupes: {titre:"👥 Amélioration des groupes", description:"Outils supplémentaires pour organiser tes groupes, leurs membres et leurs discussions."},
-    tournois: {titre:"🏆 Tournois en équipe", description:"Crée un tournoi, choisis un jeu et rassemble des joueurs dans des équipes."},
+    tournois: {titre:"🏆 Tournois", description:"Crée et consulte les tournois de la communauté."},
     fichiers: {titre:"📎 Partage de fichiers", description:"Dépose des documents et partage-les dans l’espace Chat."},
     ecran: {titre:"🖥️ Partage d’écran", description:"Partage ton écran pendant un appel vidéo individuel."},
     programmes: {titre:"🕒 Messages programmés", description:"Prépare un message pour une date et une heure futures."},
     dessins: {titre:"🎨 Concours de dessin", description:"Lance un concours et publie un dessin pour participer."},
-    evenements: {titre:"📅 Événements", description:"Annonce une activité, une rencontre ou une soirée jeux."},
-    appels: {titre:"🎙️ Appels de groupe", description:"Prépare des salons d’appel pour discuter à plusieurs."},
-    boutique: {titre:"🛍️ Boutique virtuelle", description:"Découvre les objets virtuels proposés sur Chat."},
+    evenements: {titre:"📅 Événements", description:"Retrouve les activités et rendez-vous de la communauté."},
+    appels: {titre:"🎙️ Sessions vocales", description:"Consulte les salons vocaux disponibles."},
+    boutique: {titre:"🛍️ Boutique", description:"Une boutique commune à tous les membres de Chat."},
     jeux: {titre:"🎮 Plus de jeux", description:"Découvre de nouveaux petits défis et jeux à ajouter à Chat."}
 };
 
 function afficherNouveautesChat(){
-    fermerConversationPrivee();
-    fermerGroupe();
-    if(typeof fermerFenetreAppel === "function" && appelEnCours){
-        // On ne ferme jamais un appel en cours en changeant simplement de page.
-    }
-    zoneEnvoi.style.display="none";
-    changerBoutonActif(document.getElementById("btnExtras"));
-    titrePage.textContent="✨ Nouveautés de Chat";
-    descriptionPage.textContent="Les nouvelles fonctionnalités de ton application.";
-    listeMessages.innerHTML=`
-      <div class="extra-entete"><b>Centre des nouveautés</b><span class="extra-etat">Certaines fonctions nécessitent les nouvelles tables Supabase qui seront ajoutées dans le prochain script SQL.</span></div>
-      <div class="grille-extras">
-        ${Object.entries(EXTRA_MODULES).map(([id,m])=>`<article class="carte-extra"><h3>${m.titre}</h3><p>${m.description}</p><button type="button" data-extra="${id}">Ouvrir</button></article>`).join("")}
-      </div>
-      <div class="extra-ligne"><b>ℹ️ Important</b><br><small>Cette version HTML prépare les écrans et les fonctions côté navigateur. Le stockage partagé, les droits d’accès et l’envoi automatique des messages programmés seront activés avec le script SQL et sa configuration.</small></div>`;
-    listeMessages.querySelectorAll("[data-extra]").forEach(b=>b.addEventListener("click",()=>ouvrirModuleExtra(b.dataset.extra)));
+    afficherJeux();
 }
 
 function extraEchapper(v){
     return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
-function extraRetour(){afficherNouveautesChat();}
+function extraRetour(){afficherJeux();}
 
 async function chargerElementsExtra(type){
     const zone=document.getElementById("listeElementsExtra");
@@ -11194,7 +11249,7 @@ function extraFormulaire(type,options={}){
         const {error}=await client.from("extras_chat").insert({type,titre:document.getElementById("extraTitre").value.trim(),description:document.getElementById("extraDescription").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees});
         btn.disabled=false;
         const etat=document.getElementById("etatExtra");
-        if(error){etat.textContent="En attente du script SQL : "+error.message;return;}
+        if(error){etat.textContent="Erreur Supabase : "+error.message;return;}
         etat.textContent="Publié !";e.currentTarget.reset();await chargerElementsExtra(type);
     });
 }
@@ -11210,14 +11265,47 @@ async function ouvrirModuleExtra(id){
     else if(id==="fichiers")formulaire='<form class="extra-form" id="formFichier"><label><b>Choisir un fichier (20 Mo maximum)</b><input id="extraFichier" type="file" required></label><button class="extra-bouton" type="submit">Envoyer le fichier</button><div id="etatExtra" class="extra-etat"></div></form>';
     else if(id==="dessins")formulaire='<form class="extra-form" id="formDessin"><label><b>Titre du dessin</b><input id="extraTitreDessin" maxlength="90" required></label><label><b>Image du dessin</b><input id="extraImageDessin" type="file" accept="image/*" required></label><label><b>Description (facultatif)</b><textarea id="extraDescDessin" maxlength="800"></textarea></label><button class="extra-bouton">Participer au concours</button><div id="etatExtra" class="extra-etat"></div></form>';
     else if(id==="jeux")formulaire='<div class="grille-extras"><article class="carte-extra"><h3>🧠 Quiz express</h3><p>Réponds à cinq questions de culture générale.</p><button id="btnQuizExtra">Jouer</button></article><article class="carte-extra"><h3>🔤 Mot mystère</h3><p>Retrouve un mot mélangé.</p><button id="btnMotExtra">Jouer</button></article><article class="carte-extra"><h3>🎯 Nombre secret</h3><p>Devine un nombre entre 1 et 50.</p><button id="btnNombreExtra">Jouer</button></article></div><div id="zoneMiniJeu"></div>';
+    else if(id==="appels")formulaire='<div class="extra-ligne"><b>🎙️ Créer une session vocale</b><p>Crée un salon, puis sélectionne les personnes à inviter. La création et les invitations seront enregistrées dans Chat ; le son à plusieurs nécessitera encore la signalisation WebRTC côté serveur.</p></div><div id="formulaireExtra"></div>';
+    else if(id==="boutique")formulaire='<div class="extra-ligne"><b>🛍️ Boutique unique de Chat</b><p>Il existe une seule boutique commune pour tous les membres. Les objets affichés sont ceux publiés dans le catalogue ; les utilisateurs ne peuvent pas créer leur propre boutique.</p></div><div id="listeBoutiqueUnique"></div>';
     else formulaire='<div id="formulaireExtra"></div>';
-    listeMessages.innerHTML=`<div class="extra-entete"><button type="button" id="retourExtras">← Nouveautés</button><b>${m.titre}</b></div>${formulaire}${type?'<h3>Éléments publiés</h3><div id="listeElementsExtra"></div>':''}`;
+    listeMessages.innerHTML=`<div class="extra-entete"><button type="button" id="retourExtras">← Jeux & activités</button><b>${m.titre}</b></div>${formulaire}${type?'<h3>Éléments publiés</h3><div id="listeElementsExtra"></div>':''}`;
     document.getElementById("retourExtras").onclick=extraRetour;
-    if(["tournois","programmes","evenements","boutique","appels","groupes"].includes(id))extraFormulaire(type,{bouton:id==="programmes"?"Programmer le message":id==="appels"?"Créer le salon":id==="tournois"?"Créer le tournoi":"Publier"});
-    if(type)await chargerElementsExtra(type);
+    if(["tournois","programmes","evenements","groupes"].includes(id))extraFormulaire(type,{bouton:id==="programmes"?"Programmer le message":id==="tournois"?"Créer le tournoi":"Publier"});
+    if(id==="appels")initialiserCreationSessionVocale();
+    if(id==="boutique")await chargerBoutiqueUnique();
+    else if(type)await chargerElementsExtra(type);
     if(id==="fichiers")document.getElementById("formFichier").addEventListener("submit",envoyerFichierExtra);
     if(id==="dessins")document.getElementById("formDessin").addEventListener("submit",envoyerDessinExtra);
     if(id==="jeux")initialiserMiniJeuxExtra();
+}
+
+async function chargerBoutiqueUnique(){
+    const zone=document.getElementById("listeBoutiqueUnique");if(!zone)return;
+    zone.innerHTML='<div class="message-vide">Chargement de la boutique…</div>';
+    const {data,error}=await client.from("extras_chat").select("id,titre,description,auteur_pseudo,donnees,created_at").eq("type","boutique").order("created_at",{ascending:false}).limit(100);
+    if(error){zone.innerHTML='<div class="extra-ligne">Impossible de charger le catalogue : '+extraEchapper(error.message)+'</div>';return;}
+    if(!data?.length){zone.innerHTML='<div class="message-vide">La boutique est vide pour le moment.</div>';return;}
+    zone.innerHTML='<div class="grille-extras">'+data.map(x=>`<article class="carte-extra"><h3>${extraEchapper(x.titre)}</h3><p>${extraEchapper(x.description||"")}</p>${x.donnees?.prix?`<b>🪙 ${extraEchapper(x.donnees.prix)} crédits</b>`:""}<small style="display:block">Article du catalogue commun</small></article>`).join('')+'</div>';
+}
+
+async function initialiserCreationSessionVocale(){
+    const zone=document.getElementById("formulaireExtra");if(!zone)return;
+    const {data:amis,error}=await client.from("profils").select("id,pseudo,photo_url").neq("id",utilisateur.id).order("pseudo",{ascending:true});
+    if(error){zone.innerHTML='<div class="extra-ligne">Impossible de charger les membres à inviter : '+extraEchapper(error.message)+'</div>';return;}
+    zone.innerHTML=`<form class="extra-form" id="formSessionVocale"><label><b>Nom de la session</b><input id="titreSessionVocale" maxlength="70" required placeholder="Ex. Discussion entre amis"></label><label><b>Description (facultatif)</b><textarea id="descSessionVocale" maxlength="500" placeholder="De quoi allez-vous parler ?"></textarea></label><label><b>Inviter des personnes</b><input id="rechercheSessionVocale" placeholder="Rechercher un pseudo…"><div id="listeInvitesSession" style="display:grid;gap:7px;max-height:220px;overflow:auto;margin-top:8px"></div></label><button class="extra-bouton" type="submit">Créer la session et envoyer les invitations</button><div class="extra-etat" id="etatSessionVocale"></div></form>`;
+    const liste=zone.querySelector("#listeInvitesSession");
+    function afficherAmis(f="") {const a=(amis||[]).filter(x=>(x.pseudo||"").toLowerCase().includes(f.toLowerCase()));liste.innerHTML=a.length?a.map(x=>`<label style="display:flex;align-items:center;gap:8px;padding:7px;border:1px solid var(--bordure,#555);border-radius:9px"><input type="checkbox" value="${extraEchapper(x.id)}"><b>@${extraEchapper(x.pseudo)}</b></label>`).join(""):'<small>Aucun résultat.</small>';}
+    afficherAmis();zone.querySelector("#rechercheSessionVocale").addEventListener("input",e=>afficherAmis(e.target.value));
+    zone.querySelector("#formSessionVocale").addEventListener("submit",async e=>{
+        e.preventDefault();const bouton=e.currentTarget.querySelector("button[type=submit]"),etat=zone.querySelector("#etatSessionVocale");bouton.disabled=true;etat.textContent="Création…";
+        try{
+            const titre=zone.querySelector("#titreSessionVocale").value.trim(),description=zone.querySelector("#descSessionVocale").value.trim();
+            const {data:session,error:err}=await client.from("extras_chat").insert({type:"salon_appel",titre,description,auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{createur_id:utilisateur.id,membres:[utilisateur.id],statut:"ouvert"}}).select("id").single();if(err)throw err;
+            const ids=[...liste.querySelectorAll('input[type="checkbox"]:checked')].map(x=>x.value);let n=0;
+            for(const id of ids){const p=(amis||[]).find(x=>String(x.id)===id);const ins=await client.from("extras_chat").insert({type:"invitation_session",titre:"Invitation à une session vocale",description:"@"+pseudoActuel+" t'invite à rejoindre « "+titre+" ».",auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{session_id:session.id,invite_id:id,statut:"en_attente"}});if(!ins.error){n++;if(typeof creerNotification==="function")creerNotification(id,"invitation_session","🎙️ Invitation à une session vocale","@"+pseudoActuel+" t'invite à rejoindre « "+titre+" ».").catch(()=>{});}}
+            etat.textContent="Session créée ! "+n+" invitation(s) enregistrée(s). L'audio de groupe sera activé après le branchement WebRTC serveur.";e.currentTarget.reset();
+        }catch(err){etat.textContent="Erreur : "+err.message;}finally{bouton.disabled=false;}
+    });
 }
 
 async function envoyerFichierExtra(e){
@@ -11230,14 +11318,14 @@ async function envoyerFichierExtra(e){
         const url=client.storage.from("fichiers-chat").getPublicUrl(nom).data.publicUrl;
         const {error}=await client.from("extras_chat").insert({type:"fichier",titre:f.name,description:"Fichier partagé",auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url,nom:f.name,taille:f.size,mime:f.type}});if(error)throw error;
         etat.textContent="Fichier envoyé.";document.getElementById("formFichier").reset();await chargerElementsExtra("fichier");
-    }catch(err){etat.textContent="En attente de la configuration SQL/Storage : "+err.message;}finally{b.disabled=false;}
+    }catch(err){etat.textContent="Erreur Supabase Storage : "+err.message;}finally{b.disabled=false;}
 }
 
 async function envoyerDessinExtra(e){
     e.preventDefault();const f=document.getElementById("extraImageDessin").files[0];const etat=document.getElementById("etatExtra");if(!f||!utilisateur)return;
     if(!f.type.startsWith("image/")){etat.textContent="Choisis une image.";return;}if(f.size>8*1024*1024){etat.textContent="Image trop grande (8 Mo maximum).";return;}
     const b=e.currentTarget.querySelector("button");b.disabled=true;etat.textContent="Envoi du dessin...";
-    try{const nom=utilisateur.id+"/dessin-"+Date.now()+"."+(f.name.split(".").pop()||"png");const up=await client.storage.from("fichiers-chat").upload(nom,f,{contentType:f.type});if(up.error)throw up.error;const url=client.storage.from("fichiers-chat").getPublicUrl(nom).data.publicUrl;const {error}=await client.from("extras_chat").insert({type:"dessin",titre:document.getElementById("extraTitreDessin").value.trim(),description:document.getElementById("extraDescDessin").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url}});if(error)throw error;etat.textContent="Participation envoyée !";e.currentTarget.reset();await chargerElementsExtra("dessin");}catch(err){etat.textContent="En attente de la configuration SQL/Storage : "+err.message;}finally{b.disabled=false;}
+    try{const nom=utilisateur.id+"/dessin-"+Date.now()+"."+(f.name.split(".").pop()||"png");const up=await client.storage.from("fichiers-chat").upload(nom,f,{contentType:f.type});if(up.error)throw up.error;const url=client.storage.from("fichiers-chat").getPublicUrl(nom).data.publicUrl;const {error}=await client.from("extras_chat").insert({type:"dessin",titre:document.getElementById("extraTitreDessin").value.trim(),description:document.getElementById("extraDescDessin").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url}});if(error)throw error;etat.textContent="Participation envoyée !";e.currentTarget.reset();await chargerElementsExtra("dessin");}catch(err){etat.textContent="Erreur Supabase Storage : "+err.message;}finally{b.disabled=false;}
 }
 
 function initialiserMiniJeuxExtra(){
@@ -11245,6 +11333,37 @@ function initialiserMiniJeuxExtra(){
  document.getElementById("btnNombreExtra").onclick=()=>{const n=1+Math.floor(Math.random()*50);let essais=0;zone.innerHTML='<div class="extra-form"><b>🎯 Nombre secret</b><p>Entre un nombre entre 1 et 50.</p><input id="guessExtra" type="number" min="1" max="50"><button id="guessBtnExtra" class="extra-bouton">Valider</button><p id="guessInfoExtra"></p></div>';document.getElementById("guessBtnExtra").onclick=()=>{const v=Number(document.getElementById("guessExtra").value);essais++;document.getElementById("guessInfoExtra").textContent=v===n?`Bravo ! Trouvé en ${essais} essai(s).`:(v<n?"C'est plus !":"C'est moins !");};};
  document.getElementById("btnMotExtra").onclick=()=>{const mots=["ordinateur","chocolat","musique","internet","aventure"];const mot=mots[Math.floor(Math.random()*mots.length)];const melange=mot.split("").sort(()=>Math.random()-.5).join("");zone.innerHTML=`<div class="extra-form"><b>🔤 Mot mystère</b><p>Retrouve ce mot : <strong>${extraEchapper(melange)}</strong></p><input id="motReponseExtra" placeholder="Ta réponse"><button id="motBtnExtra" class="extra-bouton">Vérifier</button><p id="motInfoExtra"></p></div>`;document.getElementById("motBtnExtra").onclick=()=>document.getElementById("motInfoExtra").textContent=document.getElementById("motReponseExtra").value.trim().toLowerCase()===mot?"Bravo, bonne réponse !":"Ce n'est pas encore ça.";};
  document.getElementById("btnQuizExtra").onclick=()=>{const qs=[{q:"Combien font 7 × 8 ?",a:["54","56","64"],r:1},{q:"Quelle planète est surnommée la planète rouge ?",a:["Mars","Vénus","Jupiter"],r:0},{q:"Combien y a-t-il de côtés à un hexagone ?",a:["5","6","8"],r:1},{q:"Quel est le langage utilisé pour structurer une page web ?",a:["CSS","HTML","SQL"],r:1},{q:"Quelle est la capitale de l'Italie ?",a:["Rome","Madrid","Athènes"],r:0}];let i=0,score=0;function q(){if(i>=qs.length){zone.innerHTML=`<div class="extra-ligne"><h3>Quiz terminé !</h3><p>Ton score : ${score}/${qs.length}</p><button id="reQuizExtra" class="extra-bouton">Rejouer</button></div>`;document.getElementById("reQuizExtra").onclick=()=>document.getElementById("btnQuizExtra").click();return;}const x=qs[i];zone.innerHTML=`<div class="extra-form"><b>Question ${i+1}/${qs.length}</b><p>${x.q}</p>${x.a.map((a,j)=>`<button class="extra-bouton" data-rep="${j}" style="margin:4px">${a}</button>`).join("")}<p id="quizInfoExtra"></p></div>`;zone.querySelectorAll("[data-rep]").forEach(b=>b.onclick=()=>{if(Number(b.dataset.rep)===x.r)score++;i++;q();});}q();};
+}
+
+/* Enregistrement local de l'écran pendant un appel. Le fichier est téléchargé sur cet appareil. */
+let enregistreurAppelLocal = null;
+let fluxEnregistrementAppel = null;
+let morceauxEnregistrementAppel = [];
+async function basculerEnregistrementAppel(bouton){
+    if(enregistreurAppelLocal && enregistreurAppelLocal.state !== "inactive"){
+        enregistreurAppelLocal.stop();
+        bouton.textContent = "⏺️ Enregistrer l'écran";
+        return;
+    }
+    if(!appelEnCours){ alert("Démarre un appel avant d'enregistrer."); return; }
+    if(!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder){ alert("L'enregistrement d'écran n'est pas pris en charge par ce navigateur."); return; }
+    try{
+        fluxEnregistrementAppel = await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+        const pisteMicro = fluxMicroAppel?.getAudioTracks?.()[0];
+        if(pisteMicro && !fluxEnregistrementAppel.getAudioTracks().length) fluxEnregistrementAppel.addTrack(pisteMicro.clone());
+        morceauxEnregistrementAppel=[];
+        const type = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm";
+        enregistreurAppelLocal = new MediaRecorder(fluxEnregistrementAppel,{mimeType:type});
+        enregistreurAppelLocal.ondataavailable=e=>{if(e.data?.size)morceauxEnregistrementAppel.push(e.data);};
+        enregistreurAppelLocal.onstop=()=>{
+            const blob=new Blob(morceauxEnregistrementAppel,{type:"video/webm"});
+            const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="appel-chat-"+new Date().toISOString().replace(/[:.]/g,"-")+".webm";a.click();
+            setTimeout(()=>URL.revokeObjectURL(url),2000);
+            fluxEnregistrementAppel?.getTracks().forEach(t=>t.stop());fluxEnregistrementAppel=null;morceauxEnregistrementAppel=[];enregistreurAppelLocal=null;
+        };
+        fluxEnregistrementAppel.getVideoTracks()[0].addEventListener("ended",()=>{if(enregistreurAppelLocal?.state==="recording")enregistreurAppelLocal.stop();});
+        enregistreurAppelLocal.start(1000);bouton.textContent="⏹️ Arrêter et télécharger";
+    }catch(err){alert("Enregistrement impossible : "+err.message);fluxEnregistrementAppel?.getTracks().forEach(t=>t.stop());fluxEnregistrementAppel=null;}
 }
 
 /* Partage d'écran dans un appel vidéo individuel existant. */
@@ -11265,8 +11384,15 @@ async function partagerEcranAppel(bouton){
 }
 let pisteVideoPartageOriginale=null;
 
-const boutonNouveautes=document.getElementById("btnExtras");
-if(boutonNouveautes)boutonNouveautes.addEventListener("click",afficherNouveautesChat);
+function afficherModuleDepuisMenu(id){
+    fermerConversationPrivee();
+    fermerGroupe();
+    changerBoutonActif(document.getElementById(id==="appels"?"btnSessionsVocales":id==="boutique"?"btnBoutique":"btnEvenements"));
+    ouvrirModuleExtra(id);
+}
+document.getElementById("btnSessionsVocales")?.addEventListener("click",()=>afficherModuleDepuisMenu("appels"));
+document.getElementById("btnBoutique")?.addEventListener("click",()=>afficherModuleDepuisMenu("boutique"));
+document.getElementById("btnEvenements")?.addEventListener("click",()=>afficherModuleDepuisMenu("evenements"));
 
 
 </script>
