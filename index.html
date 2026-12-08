@@ -11192,141 +11192,87 @@ document.addEventListener("keydown",function(e){
 
 
 /* =========================================================
-   NOUVEAUTES CHAT - INTERFACE EN ATTENTE DES TABLES SQL
-   Les données de ces modules seront stockées dans extras_chat.
+   MODULES CHAT - CONNEXION AUX TABLES SUPABASE DEDIEES
+   Les fonctions ci-dessous utilisent les tables ajoutées par le SQL.
 ========================================================= */
 const EXTRA_MODULES = {
-    groupes: {titre:"👥 Amélioration des groupes", description:"Outils supplémentaires pour organiser tes groupes, leurs membres et leurs discussions."},
-    tournois: {titre:"🏆 Tournois", description:"Crée et consulte les tournois de la communauté."},
-    fichiers: {titre:"📎 Partage de fichiers", description:"Dépose des documents et partage-les dans l’espace Chat."},
-    ecran: {titre:"🖥️ Partage d’écran", description:"Partage ton écran pendant un appel vidéo individuel."},
-    programmes: {titre:"🕒 Messages programmés", description:"Prépare un message pour une date et une heure futures."},
-    dessins: {titre:"🎨 Concours de dessin", description:"Lance un concours et publie un dessin pour participer."},
-    evenements: {titre:"📅 Événements", description:"Retrouve les activités et rendez-vous de la communauté."},
-    appels: {titre:"🎙️ Sessions vocales", description:"Consulte les salons vocaux disponibles."},
-    boutique: {titre:"🛍️ Boutique", description:"Une boutique commune à tous les membres de Chat."},
-    jeux: {titre:"🎮 Plus de jeux", description:"Découvre de nouveaux petits défis et jeux à ajouter à Chat."}
+    groupes:{titre:"👥 Amélioration des groupes",description:"Outils supplémentaires pour organiser tes groupes."},
+    tournois:{titre:"🏆 Tournois",description:"Crée des tournois, inscris-toi et consulte les participants."},
+    fichiers:{titre:"📎 Partage de fichiers",description:"Dépose des documents et partage-les dans l’espace Chat."},
+    ecran:{titre:"🖥️ Partage d’écran",description:"Partage ton écran pendant un appel vidéo individuel."},
+    programmes:{titre:"🕒 Messages programmés",description:"Prépare un message pour une date et une heure futures."},
+    dessins:{titre:"🎨 Concours de dessin",description:"Crée un concours, publie un dessin et vote."},
+    evenements:{titre:"📅 Événements",description:"Retrouve les activités de la communauté."},
+    appels:{titre:"🎙️ Sessions vocales",description:"Crée un salon vocal et invite tes amis."},
+    boutique:{titre:"🛍️ Boutique",description:"Une boutique commune à tous les membres de Chat."},
+    jeux:{titre:"🎮 Plus de jeux",description:"Découvre de nouveaux petits défis et jeux."}
 };
-
-function afficherNouveautesChat(){
-    afficherJeux();
-}
-
-function extraEchapper(v){
-    return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
-
+function afficherNouveautesChat(){afficherJeux();}
+function extraEchapper(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function extraRetour(){afficherJeux();}
-
-async function chargerElementsExtra(type){
-    const zone=document.getElementById("listeElementsExtra");
-    if(!zone) return;
-    zone.innerHTML='<div class="message-vide">Chargement...</div>';
-    const {data,error}=await client.from("extras_chat").select("id,type,titre,description,auteur_pseudo,donnees,created_at").eq("type",type).order("created_at",{ascending:false}).limit(50);
-    if(error){
-        zone.innerHTML=`<div class="extra-ligne">Les données ne sont pas encore disponibles. Le script SQL à venir créera la table nécessaire.<br><small>${extraEchapper(error.message)}</small></div>`;
-        return;
-    }
-    if(!data?.length){zone.innerHTML='<div class="message-vide">Aucun élément pour le moment. Tu peux être le premier à en créer un !</div>';return;}
-    zone.innerHTML=data.map(x=>`<article class="extra-ligne"><b>${extraEchapper(x.titre||"Sans titre")}</b><p>${extraEchapper(x.description||"")}</p><small>Par @${extraEchapper(x.auteur_pseudo||"inconnu")} · ${x.created_at?new Date(x.created_at).toLocaleString("fr-FR"):""}</small>${x.donnees?.date?`<p>📅 ${extraEchapper(new Date(x.donnees.date).toLocaleString("fr-FR"))}</p>`:""}${x.donnees?.url?`<p><a href="${extraEchapper(x.donnees.url)}" target="_blank" rel="noopener">Ouvrir le fichier</a></p>`:""}</article>`).join("");
-}
-
-function extraFormulaire(type,options={}){
-    const zone=document.getElementById("formulaireExtra");
-    if(!zone)return;
-    const besoinDate=["evenement","tournoi","programme"].includes(type);
-    const besoinJeu=type==="tournoi";
-    zone.innerHTML=`<form class="extra-form" id="formExtra"><label><b>${options.label||"Nom / titre"}</b><input id="extraTitre" maxlength="90" required placeholder="${options.placeholder||"Donne un titre"}"></label><label><b>Description</b><textarea id="extraDescription" maxlength="1200" placeholder="Ajoute quelques détails..."></textarea></label>${besoinJeu?'<label><b>Jeu du tournoi</b><select id="extraJeu"><option>Morpion</option><option>Puissance 4</option><option>Pierre-feuille-ciseaux</option><option>Quiz</option><option>Autre</option></select></label>':''}${besoinDate?`<label><b>${type==="programme"?"Date et heure d’envoi":"Date et heure"}</b><input id="extraDate" type="datetime-local" required min="${new Date(Date.now()+60000).toISOString().slice(0,16)}"></label>`:""}<button class="extra-bouton" type="submit">${options.bouton||"Publier"}</button><div class="extra-etat" id="etatExtra" aria-live="polite"></div></form>`;
-    document.getElementById("formExtra").addEventListener("submit",async e=>{
-        e.preventDefault();
-        if(!utilisateur){alert("Connecte-toi d'abord.");return;}
-        if(await utilisateurEstBanni())return;
-        if(["evenement","tournoi","programme"].includes(type)&&type==="programme"&&new Date(document.getElementById("extraDate").value)<=new Date()){alert("Choisis une date future.");return;}
-        const btn=e.currentTarget.querySelector("button[type=submit]");btn.disabled=true;
-        const donnees={};
-        const date=document.getElementById("extraDate");if(date?.value)donnees.date=new Date(date.value).toISOString();
-        const jeu=document.getElementById("extraJeu");if(jeu)donnees.jeu=jeu.value;
-        const {error}=await client.from("extras_chat").insert({type,titre:document.getElementById("extraTitre").value.trim(),description:document.getElementById("extraDescription").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees});
-        btn.disabled=false;
-        const etat=document.getElementById("etatExtra");
-        if(error){etat.textContent="Erreur Supabase : "+error.message;return;}
-        etat.textContent="Publié !";e.currentTarget.reset();await chargerElementsExtra(type);
-    });
-}
+function extraErreur(zone,err){if(zone)zone.innerHTML='<div class="extra-ligne">Erreur Supabase : '+extraEchapper(err?.message||err)+'</div>';}
 
 async function ouvrirModuleExtra(id){
     const m=EXTRA_MODULES[id];if(!m)return;
+    if(!utilisateur){alert("Connecte-toi d'abord.");return;}
     titrePage.textContent=m.titre;descriptionPage.textContent=m.description;
-    const types={tournois:"tournoi",programmes:"programme",dessins:"dessin",evenements:"evenement",boutique:"boutique",appels:"salon_appel",groupes:"outil_groupe",fichiers:"fichier"};
-    const type=types[id];
-    let formulaire="";
-    if(id==="groupes")formulaire='<div class="extra-ligne">Les outils de groupes existants restent disponibles dans l’onglet <b>Groupes</b>. Les paramètres supplémentaires et les rôles avancés seront reliés à Supabase après l’ajout SQL.</div>';
-    else if(id==="ecran")formulaire='<div class="extra-ligne"><b>Partage d’écran</b><p>Cette fonction est disponible pendant un appel vidéo individuel. Ouvre une conversation privée, démarre un appel vidéo puis utilise le bouton « Partager mon écran » dans la fenêtre d’appel.</p></div>';
-    else if(id==="fichiers")formulaire='<form class="extra-form" id="formFichier"><label><b>Choisir un fichier (20 Mo maximum)</b><input id="extraFichier" type="file" required></label><button class="extra-bouton" type="submit">Envoyer le fichier</button><div id="etatExtra" class="extra-etat"></div></form>';
-    else if(id==="dessins")formulaire='<form class="extra-form" id="formDessin"><label><b>Titre du dessin</b><input id="extraTitreDessin" maxlength="90" required></label><label><b>Image du dessin</b><input id="extraImageDessin" type="file" accept="image/*" required></label><label><b>Description (facultatif)</b><textarea id="extraDescDessin" maxlength="800"></textarea></label><button class="extra-bouton">Participer au concours</button><div id="etatExtra" class="extra-etat"></div></form>';
-    else if(id==="jeux")formulaire='<div class="grille-extras"><article class="carte-extra"><h3>🧠 Quiz express</h3><p>Réponds à cinq questions de culture générale.</p><button id="btnQuizExtra">Jouer</button></article><article class="carte-extra"><h3>🔤 Mot mystère</h3><p>Retrouve un mot mélangé.</p><button id="btnMotExtra">Jouer</button></article><article class="carte-extra"><h3>🎯 Nombre secret</h3><p>Devine un nombre entre 1 et 50.</p><button id="btnNombreExtra">Jouer</button></article></div><div id="zoneMiniJeu"></div>';
-    else if(id==="appels")formulaire='<div class="extra-ligne"><b>🎙️ Créer une session vocale</b><p>Crée un salon, puis sélectionne les personnes à inviter. La création et les invitations seront enregistrées dans Chat ; le son à plusieurs nécessitera encore la signalisation WebRTC côté serveur.</p></div><div id="formulaireExtra"></div>';
-    else if(id==="boutique")formulaire='<div class="extra-ligne"><b>🛍️ Boutique unique de Chat</b><p>Il existe une seule boutique commune pour tous les membres. Les objets affichés sont ceux publiés dans le catalogue ; les utilisateurs ne peuvent pas créer leur propre boutique.</p></div><div id="listeBoutiqueUnique"></div>';
-    else formulaire='<div id="formulaireExtra"></div>';
-    listeMessages.innerHTML=`<div class="extra-entete"><button type="button" id="retourExtras">← Jeux & activités</button><b>${m.titre}</b></div>${formulaire}${type?'<h3>Éléments publiés</h3><div id="listeElementsExtra"></div>':''}`;
+    let formulaire='';
+    if(id==="groupes")formulaire='<div class="extra-ligne">Les outils de groupes existants restent disponibles dans l’onglet <b>Groupes</b>.</div>';
+    else if(id==="ecran")formulaire='<div class="extra-ligne"><b>Partage d’écran</b><p>Ouvre une conversation privée, démarre un appel vidéo puis utilise le bouton « Partager mon écran ».</p></div>';
+    else if(id==="fichiers")formulaire='<form class="extra-form" id="formFichier"><label><b>Choisir un fichier (20 Mo maximum)</b><input id="extraFichier" type="file" required></label><button class="extra-bouton" type="submit">Envoyer le fichier</button><div id="etatExtra" class="extra-etat"></div></form><div id="listeElementsExtra"></div>';
+    else if(id==="dessins")formulaire='<div id="zoneConcoursDessin"></div>';
+    else if(id==="jeux")formulaire='<div class="grille-extras"><article class="carte-extra"><h3>🧠 Quiz express</h3><p>Réponds à cinq questions.</p><button id="btnQuizExtra">Jouer</button></article><article class="carte-extra"><h3>🔤 Mot mystère</h3><p>Retrouve un mot mélangé.</p><button id="btnMotExtra">Jouer</button></article><article class="carte-extra"><h3>🎯 Nombre secret</h3><p>Devine un nombre entre 1 et 50.</p><button id="btnNombreExtra">Jouer</button></article></div><div id="zoneMiniJeu"></div>';
+    else if(id==="appels")formulaire='<div id="formulaireExtra"></div><h3>Sessions disponibles</h3><div id="listeSessionsVocales"></div>';
+    else if(id==="tournois")formulaire='<div id="formulaireExtra"></div><h3>Tournois disponibles</h3><div id="listeTournois"></div>';
+    else if(id==="boutique")formulaire='<div id="listeBoutiqueUnique"></div>';
+    else formulaire='<div id="formulaireExtra"></div><h3>Éléments publiés</h3><div id="listeElementsExtra"></div>';
+    listeMessages.innerHTML=`<div class="extra-entete"><button type="button" id="retourExtras">← Jeux & activités</button><b>${m.titre}</b></div>${formulaire}`;
     document.getElementById("retourExtras").onclick=extraRetour;
-    if(["tournois","programmes","evenements","groupes"].includes(id))extraFormulaire(type,{bouton:id==="programmes"?"Programmer le message":id==="tournois"?"Créer le tournoi":"Publier"});
-    if(id==="appels")initialiserCreationSessionVocale();
+    if(id==="appels"){await initialiserCreationSessionVocale();await chargerSessionsVocales();}
+    if(id==="tournois"){await initialiserFormulaireTournoi();await chargerTournois();}
+    if(id==="dessins")await initialiserConcoursDessin();
     if(id==="boutique")await chargerBoutiqueUnique();
-    else if(type)await chargerElementsExtra(type);
-    if(id==="fichiers")document.getElementById("formFichier").addEventListener("submit",envoyerFichierExtra);
-    if(id==="dessins")document.getElementById("formDessin").addEventListener("submit",envoyerDessinExtra);
+    if(id==="fichiers"){document.getElementById("formFichier").addEventListener("submit",envoyerFichierExtra);}
+    if(id==="programmes"||id==="evenements"||id==="groupes"){extraFormulaire(id==="programmes"?"programme":id==="evenements"?"evenement":"outil_groupe",{bouton:id==="programmes"?"Programmer le message":"Publier"});await chargerElementsExtra(id==="programmes"?"programme":id==="evenements"?"evenement":"outil_groupe");}
     if(id==="jeux")initialiserMiniJeuxExtra();
 }
 
-async function chargerBoutiqueUnique(){
-    const zone=document.getElementById("listeBoutiqueUnique");if(!zone)return;
-    zone.innerHTML='<div class="message-vide">Chargement de la boutique…</div>';
-    const {data,error}=await client.from("extras_chat").select("id,titre,description,auteur_pseudo,donnees,created_at").eq("type","boutique").order("created_at",{ascending:false}).limit(100);
-    if(error){zone.innerHTML='<div class="extra-ligne">Impossible de charger le catalogue : '+extraEchapper(error.message)+'</div>';return;}
-    if(!data?.length){zone.innerHTML='<div class="message-vide">La boutique est vide pour le moment.</div>';return;}
-    zone.innerHTML='<div class="grille-extras">'+data.map(x=>`<article class="carte-extra"><h3>${extraEchapper(x.titre)}</h3><p>${extraEchapper(x.description||"")}</p>${x.donnees?.prix?`<b>🪙 ${extraEchapper(x.donnees.prix)} crédits</b>`:""}<small style="display:block">Article du catalogue commun</small></article>`).join('')+'</div>';
+async function chargerElementsExtra(type){
+    const zone=document.getElementById("listeElementsExtra");if(!zone)return;
+    zone.innerHTML='<div class="message-vide">Chargement…</div>';
+    const {data,error}=await client.from("extras_chat").select("id,type,titre,description,auteur_pseudo,donnees,created_at").eq("type",type).order("created_at",{ascending:false}).limit(50);
+    if(error){extraErreur(zone,error);return;}
+    if(!data?.length){zone.innerHTML='<div class="message-vide">Aucun élément pour le moment.</div>';return;}
+    zone.innerHTML=data.map(x=>`<article class="extra-ligne"><b>${extraEchapper(x.titre||"Sans titre")}</b><p>${extraEchapper(x.description||"")}</p><small>Par @${extraEchapper(x.auteur_pseudo||"inconnu")} · ${x.created_at?new Date(x.created_at).toLocaleString("fr-FR"):""}</small>${x.donnees?.date?`<p>📅 ${extraEchapper(new Date(x.donnees.date).toLocaleString("fr-FR"))}</p>`:""}</article>`).join("");
+}
+function extraFormulaire(type,options={}){
+    const zone=document.getElementById("formulaireExtra");if(!zone)return;
+    const besoinDate=["evenement","programme"].includes(type);
+    zone.innerHTML=`<form class="extra-form" id="formExtra"><label><b>${options.label||"Nom / titre"}</b><input id="extraTitre" maxlength="90" required></label><label><b>Description</b><textarea id="extraDescription" maxlength="1200"></textarea></label>${besoinDate?`<label><b>Date et heure</b><input id="extraDate" type="datetime-local" required min="${new Date(Date.now()+60000).toISOString().slice(0,16)}"></label>`:""}<button class="extra-bouton" type="submit">${options.bouton||"Publier"}</button><div class="extra-etat" id="etatExtra"></div></form>`;
+    zone.querySelector("#formExtra").addEventListener("submit",async e=>{e.preventDefault();if(!utilisateur)return;const b=e.currentTarget.querySelector("button");b.disabled=true;const donnees={};const d=zone.querySelector("#extraDate");if(d?.value)donnees.date=new Date(d.value).toISOString();const {error}=await client.from("extras_chat").insert({type,titre:zone.querySelector("#extraTitre").value.trim(),description:zone.querySelector("#extraDescription").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees});b.disabled=false;const etat=zone.querySelector("#etatExtra");if(error){etat.textContent="Erreur : "+error.message;return;}etat.textContent="Publié !";e.currentTarget.reset();await chargerElementsExtra(type);});
 }
 
 async function initialiserCreationSessionVocale(){
     const zone=document.getElementById("formulaireExtra");if(!zone)return;
-    const {data:amis,error}=await client.from("profils").select("id,pseudo,photo_url").neq("id",utilisateur.id).order("pseudo",{ascending:true});
-    if(error){zone.innerHTML='<div class="extra-ligne">Impossible de charger les membres à inviter : '+extraEchapper(error.message)+'</div>';return;}
-    zone.innerHTML=`<form class="extra-form" id="formSessionVocale"><label><b>Nom de la session</b><input id="titreSessionVocale" maxlength="70" required placeholder="Ex. Discussion entre amis"></label><label><b>Description (facultatif)</b><textarea id="descSessionVocale" maxlength="500" placeholder="De quoi allez-vous parler ?"></textarea></label><label><b>Inviter des personnes</b><input id="rechercheSessionVocale" placeholder="Rechercher un pseudo…"><div id="listeInvitesSession" style="display:grid;gap:7px;max-height:220px;overflow:auto;margin-top:8px"></div></label><button class="extra-bouton" type="submit">Créer la session et envoyer les invitations</button><div class="extra-etat" id="etatSessionVocale"></div></form>`;
-    const liste=zone.querySelector("#listeInvitesSession");
-    function afficherAmis(f="") {const a=(amis||[]).filter(x=>(x.pseudo||"").toLowerCase().includes(f.toLowerCase()));liste.innerHTML=a.length?a.map(x=>`<label style="display:flex;align-items:center;gap:8px;padding:7px;border:1px solid var(--bordure,#555);border-radius:9px"><input type="checkbox" value="${extraEchapper(x.id)}"><b>@${extraEchapper(x.pseudo)}</b></label>`).join(""):'<small>Aucun résultat.</small>';}
-    afficherAmis();zone.querySelector("#rechercheSessionVocale").addEventListener("input",e=>afficherAmis(e.target.value));
-    zone.querySelector("#formSessionVocale").addEventListener("submit",async e=>{
-        e.preventDefault();const bouton=e.currentTarget.querySelector("button[type=submit]"),etat=zone.querySelector("#etatSessionVocale");bouton.disabled=true;etat.textContent="Création…";
-        try{
-            const titre=zone.querySelector("#titreSessionVocale").value.trim(),description=zone.querySelector("#descSessionVocale").value.trim();
-            const {data:session,error:err}=await client.from("extras_chat").insert({type:"salon_appel",titre,description,auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{createur_id:utilisateur.id,membres:[utilisateur.id],statut:"ouvert"}}).select("id").single();if(err)throw err;
-            const ids=[...liste.querySelectorAll('input[type="checkbox"]:checked')].map(x=>x.value);let n=0;
-            for(const id of ids){const p=(amis||[]).find(x=>String(x.id)===id);const ins=await client.from("extras_chat").insert({type:"invitation_session",titre:"Invitation à une session vocale",description:"@"+pseudoActuel+" t'invite à rejoindre « "+titre+" ».",auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{session_id:session.id,invite_id:id,statut:"en_attente"}});if(!ins.error){n++;if(typeof creerNotification==="function")creerNotification(id,"invitation_session","🎙️ Invitation à une session vocale","@"+pseudoActuel+" t'invite à rejoindre « "+titre+" ».").catch(()=>{});}}
-            etat.textContent="Session créée ! "+n+" invitation(s) enregistrée(s). L'audio de groupe sera activé après le branchement WebRTC serveur.";e.currentTarget.reset();
-        }catch(err){etat.textContent="Erreur : "+err.message;}finally{bouton.disabled=false;}
-    });
+    const {data:amis,error}=await client.from("profils").select("id,pseudo").neq("id",utilisateur.id).order("pseudo");
+    if(error){extraErreur(zone,error);return;}
+    zone.innerHTML=`<form class="extra-form" id="formSessionVocale"><label><b>Nom de la session</b><input id="titreSessionVocale" maxlength="70" required></label><label><b>Description</b><textarea id="descSessionVocale" maxlength="500"></textarea></label><label><b>Inviter des personnes</b><input id="rechercheSessionVocale" placeholder="Rechercher un pseudo…"><div id="listeInvitesSession" style="display:grid;gap:7px;max-height:220px;overflow:auto;margin-top:8px"></div></label><button class="extra-bouton" type="submit">Créer la session et inviter</button><div class="extra-etat" id="etatSessionVocale"></div></form>`;
+    const liste=zone.querySelector("#listeInvitesSession");function afficher(f=""){const a=(amis||[]).filter(x=>(x.pseudo||"").toLowerCase().includes(f.toLowerCase()));liste.innerHTML=a.map(x=>`<label><input type="checkbox" value="${extraEchapper(x.id)}"> @${extraEchapper(x.pseudo)}</label>`).join("")||"Aucun membre.";}
+    afficher();zone.querySelector("#rechercheSessionVocale").oninput=e=>afficher(e.target.value);
+    zone.querySelector("#formSessionVocale").onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector("button"),etat=zone.querySelector("#etatSessionVocale");b.disabled=true;try{const titre=zone.querySelector("#titreSessionVocale").value.trim();const {data:session,error}=await client.from("chat_voice_sessions").insert({createur_id:utilisateur.id,nom:titre,description:zone.querySelector("#descSessionVocale").value.trim()}).select("id").single();if(error)throw error;const membre=await client.from("chat_voice_participants").insert({session_id:session.id,profil_id:utilisateur.id});if(membre.error)throw membre.error;const ids=[...liste.querySelectorAll("input:checked")].map(x=>x.value);let n=0;for(const id of ids){const r=await client.from("chat_voice_invitations").insert({session_id:session.id,expediteur_id:utilisateur.id,destinataire_id:id});if(!r.error)n++;}etat.textContent=`Session créée. ${n} invitation(s) envoyée(s). L'audio de groupe nécessite encore WebRTC.`;e.currentTarget.reset();await chargerSessionsVocales();}catch(err){etat.textContent="Erreur : "+err.message;}finally{b.disabled=false;}};
 }
+async function chargerSessionsVocales(){const z=document.getElementById("listeSessionsVocales");if(!z)return;z.textContent="Chargement…";const {data,error}=await client.from("chat_voice_sessions").select("id,nom,description,createur_id,statut,cree_le").eq("statut","ouverte").order("cree_le",{ascending:false});if(error){extraErreur(z,error);return;}if(!data?.length){z.innerHTML='<p class="message-vide">Aucune session ouverte.</p>';return;}z.innerHTML=data.map(x=>`<article class="extra-ligne"><b>${extraEchapper(x.nom)}</b><p>${extraEchapper(x.description||"")}</p><button class="extra-bouton" data-join-session="${x.id}">Rejoindre</button>${x.createur_id===utilisateur.id?` <button class="extra-bouton" data-close-session="${x.id}">Fermer</button>`:""}</article>`).join("");z.querySelectorAll("[data-join-session]").forEach(b=>b.onclick=async()=>{const r=await client.from("chat_voice_participants").upsert({session_id:b.dataset.joinSession,profil_id:utilisateur.id},{onConflict:"session_id,profil_id"});if(r.error)alert(r.error.message);else alert("Tu as rejoint la session. Le transport audio de groupe sera ajouté avec WebRTC.");});z.querySelectorAll("[data-close-session]").forEach(b=>b.onclick=async()=>{const r=await client.from("chat_voice_sessions").update({statut:"fermee"}).eq("id",b.dataset.closeSession).eq("createur_id",utilisateur.id);if(r.error)alert(r.error.message);else chargerSessionsVocales();});}
 
-async function envoyerFichierExtra(e){
-    e.preventDefault();const f=document.getElementById("extraFichier").files[0];const etat=document.getElementById("etatExtra");
-    if(!f||!utilisateur)return;if(f.size>20*1024*1024){etat.textContent="Fichier trop volumineux (20 Mo maximum).";return;}
-    const b=e.currentTarget.querySelector("button");b.disabled=true;etat.textContent="Envoi...";
-    try{
-        const nom=utilisateur.id+"/partage-"+Date.now()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_");
-        const up=await client.storage.from("fichiers-chat").upload(nom,f,{contentType:f.type||"application/octet-stream",upsert:false});if(up.error)throw up.error;
-        const url=client.storage.from("fichiers-chat").getPublicUrl(nom).data.publicUrl;
-        const {error}=await client.from("extras_chat").insert({type:"fichier",titre:f.name,description:"Fichier partagé",auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url,nom:f.name,taille:f.size,mime:f.type}});if(error)throw error;
-        etat.textContent="Fichier envoyé.";document.getElementById("formFichier").reset();await chargerElementsExtra("fichier");
-    }catch(err){etat.textContent="Erreur Supabase Storage : "+err.message;}finally{b.disabled=false;}
-}
+async function initialiserFormulaireTournoi(){const z=document.getElementById("formulaireExtra");if(!z)return;z.innerHTML=`<form class="extra-form" id="formTournoi"><label><b>Nom du tournoi</b><input id="nomTournoi" maxlength="90" required></label><label><b>Description</b><textarea id="descTournoi"></textarea></label><label><b>Jeu</b><select id="jeuTournoi"><option>Morpion</option><option>Puissance 4</option><option>Pierre-feuille-ciseaux</option><option>Quiz</option><option>Autre</option></select></label><label><b>Nombre maximum de joueurs</b><input id="maxTournoi" type="number" min="2" max="256" value="16" required></label><button class="extra-bouton">Créer le tournoi</button><div id="etatTournoi" class="extra-etat"></div></form>`;z.querySelector("form").onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector("button");b.disabled=true;const {error}=await client.from("chat_tournaments").insert({createur_id:utilisateur.id,nom:z.querySelector("#nomTournoi").value.trim(),description:z.querySelector("#descTournoi").value.trim(),jeu:z.querySelector("#jeuTournoi").value,nombre_max:Number(z.querySelector("#maxTournoi").value)});b.disabled=false;z.querySelector("#etatTournoi").textContent=error?"Erreur : "+error.message:"Tournoi créé !";if(!error){e.currentTarget.reset();await chargerTournois();}};}
+async function chargerTournois(){const z=document.getElementById("listeTournois");if(!z)return;z.textContent="Chargement…";const {data,error}=await client.from("chat_tournaments").select("id,nom,description,jeu,statut,nombre_max,createur_id,cree_le").order("cree_le",{ascending:false});if(error){extraErreur(z,error);return;}if(!data?.length){z.innerHTML='<p class="message-vide">Aucun tournoi pour le moment.</p>';return;}z.innerHTML=data.map(t=>`<article class="extra-ligne"><b>${extraEchapper(t.nom)}</b><p>${extraEchapper(t.description||"")}</p><small>${extraEchapper(t.jeu)} · ${extraEchapper(t.statut)} · ${t.nombre_max} places</small><p><button class="extra-bouton" data-join-tournoi="${t.id}" ${t.statut!=="inscriptions"?"disabled":""}>S'inscrire</button> <button class="extra-bouton" data-list-tournoi="${t.id}">Participants</button></p><div id="participants-${t.id}"></div></article>`).join("");z.querySelectorAll("[data-join-tournoi]").forEach(b=>b.onclick=async()=>{const t=data.find(x=>x.id===b.dataset.joinTournoi);const {count,error}=await client.from("chat_tournament_entries").select("id",{count:"exact",head:true}).eq("tournoi_id",t.id);if(error){alert(error.message);return;}if(count>=t.nombre_max){alert("Le tournoi est complet.");return;}const r=await client.from("chat_tournament_entries").insert({tournoi_id:t.id,profil_id:utilisateur.id});alert(r.error?r.error.message:"Inscription enregistrée !");});z.querySelectorAll("[data-list-tournoi]").forEach(b=>b.onclick=async()=>{const box=document.getElementById("participants-"+b.dataset.listTournoi);const {data,error}=await client.from("chat_tournament_entries").select("profil_id,statut,profils(pseudo)").eq("tournoi_id",b.dataset.listTournoi);box.textContent=error?error.message:(data||[]).map(x=>"@"+(x.profils?.pseudo||"membre")+" — "+x.statut).join(" · ")||"Aucun inscrit.";});}
 
-async function envoyerDessinExtra(e){
-    e.preventDefault();const f=document.getElementById("extraImageDessin").files[0];const etat=document.getElementById("etatExtra");if(!f||!utilisateur)return;
-    if(!f.type.startsWith("image/")){etat.textContent="Choisis une image.";return;}if(f.size>8*1024*1024){etat.textContent="Image trop grande (8 Mo maximum).";return;}
-    const b=e.currentTarget.querySelector("button");b.disabled=true;etat.textContent="Envoi du dessin...";
-    try{const nom=utilisateur.id+"/dessin-"+Date.now()+"."+(f.name.split(".").pop()||"png");const up=await client.storage.from("fichiers-chat").upload(nom,f,{contentType:f.type});if(up.error)throw up.error;const url=client.storage.from("fichiers-chat").getPublicUrl(nom).data.publicUrl;const {error}=await client.from("extras_chat").insert({type:"dessin",titre:document.getElementById("extraTitreDessin").value.trim(),description:document.getElementById("extraDescDessin").value.trim(),auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url}});if(error)throw error;etat.textContent="Participation envoyée !";e.currentTarget.reset();await chargerElementsExtra("dessin");}catch(err){etat.textContent="Erreur Supabase Storage : "+err.message;}finally{b.disabled=false;}
-}
+async function initialiserConcoursDessin(){const z=document.getElementById("zoneConcoursDessin");if(!z)return;z.innerHTML=`<form class="extra-form" id="formConcours"><h3>Créer un concours</h3><label><b>Titre</b><input id="titreConcours" required maxlength="90"></label><label><b>Thème</b><input id="themeConcours" required maxlength="120"></label><label><b>Description</b><textarea id="descConcours"></textarea></label><label><b>Date limite (facultatif)</b><input id="limiteConcours" type="datetime-local"></label><button class="extra-bouton">Créer le concours</button><div id="etatConcours" class="extra-etat"></div></form><hr><h3>Concours ouverts</h3><div id="listeConcoursDessin"></div>`;z.querySelector("#formConcours").onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector("button");b.disabled=true;const date=z.querySelector("#limiteConcours").value;const {error}=await client.from("chat_drawing_contests").insert({createur_id:utilisateur.id,titre:z.querySelector("#titreConcours").value.trim(),theme:z.querySelector("#themeConcours").value.trim(),description:z.querySelector("#descConcours").value.trim(),date_limite:date?new Date(date).toISOString():null});b.disabled=false;z.querySelector("#etatConcours").textContent=error?"Erreur : "+error.message:"Concours créé !";if(!error){e.currentTarget.reset();await chargerConcoursDessin();}};await chargerConcoursDessin();}
+async function chargerConcoursDessin(){const z=document.getElementById("listeConcoursDessin");if(!z)return;z.textContent="Chargement…";const {data,error}=await client.from("chat_drawing_contests").select("id,titre,theme,description,statut,date_limite,createur_id").order("cree_le",{ascending:false});if(error){extraErreur(z,error);return;}if(!data?.length){z.textContent="Aucun concours pour le moment.";return;}z.innerHTML=data.map(c=>`<article class="extra-ligne"><b>${extraEchapper(c.titre)}</b><p>Thème : ${extraEchapper(c.theme)}</p><p>${extraEchapper(c.description||"")}</p><small>${extraEchapper(c.statut)}${c.date_limite?" · Date limite : "+new Date(c.date_limite).toLocaleString("fr-FR"):""}</small>${c.statut==="ouvert"?`<form data-dessin-form="${c.id}" class="extra-form"><label>Titre du dessin<input name="titre" required maxlength="90"></label><label>Image<input name="image" type="file" accept="image/*" required></label><label>Description<textarea name="description" maxlength="800"></textarea></label><button class="extra-bouton">Participer</button><div class="extra-etat"></div></form>`:""}<div id="dessins-${c.id}"></div></article>`).join("");z.querySelectorAll("form[data-dessin-form]").forEach(f=>f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),etat=f.querySelector(".extra-etat"),file=f.elements.image.files[0];if(!file?.type.startsWith("image/")){etat.textContent="Choisis une image.";return;}if(file.size>8*1024*1024){etat.textContent="Image trop grande (8 Mo maximum).";return;}b.disabled=true;try{const path=utilisateur.id+"/dessin-"+Date.now()+"-"+file.name.replace(/[^a-zA-Z0-9._-]/g,"_");const up=await client.storage.from("fichiers-chat").upload(path,file,{contentType:file.type});if(up.error)throw up.error;const url=client.storage.from("fichiers-chat").getPublicUrl(path).data.publicUrl;const r=await client.from("chat_drawing_submissions").insert({concours_id:f.dataset.dessinForm,profil_id:utilisateur.id,titre:f.elements.titre.value.trim(),description:f.elements.description.value.trim(),image_url:url});if(r.error)throw r.error;etat.textContent="Dessin envoyé !";f.reset();await chargerDessinsConcours(f.dataset.dessinForm);}catch(err){etat.textContent="Erreur : "+err.message;}finally{b.disabled=false;}});for(const c of data)await chargerDessinsConcours(c.id);}
+async function chargerDessinsConcours(id){const z=document.getElementById("dessins-"+id);if(!z)return;const {data,error}=await client.from("chat_drawing_submissions").select("id,titre,description,image_url,profil_id,profils(pseudo)").eq("concours_id",id);if(error){z.textContent=error.message;return;}z.innerHTML=(data||[]).map(d=>`<div class="extra-ligne"><b>${extraEchapper(d.titre)}</b><p>@${extraEchapper(d.profils?.pseudo||"membre")}</p><img src="${extraEchapper(d.image_url)}" alt="Dessin" style="max-width:220px;max-height:220px;object-fit:contain;border-radius:10px"><p>${extraEchapper(d.description||"")}</p><button class="extra-bouton" data-vote-dessin="${d.id}">👍 Voter</button><span id="votes-${d.id}"></span></div>`).join("")||"Aucun dessin pour le moment.";z.querySelectorAll("[data-vote-dessin]").forEach(b=>b.onclick=async()=>{const r=await client.from("chat_drawing_votes").insert({dessin_id:b.dataset.voteDessin,votant_id:utilisateur.id});const out=document.getElementById("votes-"+b.dataset.voteDessin);if(out)out.textContent=r.error?(r.error.code==="23505"?"Tu as déjà voté.":r.error.message):"Vote enregistré !";});}
+
+async function chargerBoutiqueUnique(){const z=document.getElementById("listeBoutiqueUnique");if(!z)return;z.innerHTML="Chargement de la boutique…";const [{data:items,error},{data:wallet,walletError}]=await Promise.all([client.from("chat_shop_items").select("id,nom,description,categorie,image_url,prix,rarete,actif,stock").eq("actif",true).order("prix"),client.from("chat_wallets").select("coins").eq("profil_id",utilisateur.id).maybeSingle()]);if(error){extraErreur(z,error);return;}if(walletError){extraErreur(z,walletError);return;}z.innerHTML=`<div class="extra-ligne"><b>🪙 Ton portefeuille : ${wallet?.coins??0} Coins</b></div>`+((items||[]).map(i=>`<article class="carte-extra"><h3>${extraEchapper(i.nom)}</h3><p>${extraEchapper(i.description||"")}</p><small>${extraEchapper(i.categorie)} · ${extraEchapper(i.rarete)}</small><p><b>🪙 ${i.prix} Coins</b></p>${i.image_url?`<img src="${extraEchapper(i.image_url)}" alt="${extraEchapper(i.nom)}" style="max-width:120px">`:""}<button class="extra-bouton" data-buy-item="${i.id}">Acheter</button></article>`).join("")||'<p class="message-vide">La boutique est vide pour le moment. Les articles doivent être ajoutés au catalogue.</p>');z.querySelectorAll("[data-buy-item]").forEach(b=>b.onclick=async()=>{alert("L'achat sécurisé nécessite une fonction SQL transactionnelle et des règles d'accès adaptées au système de connexion pseudo + code. Aucun Coin n'a été débité.");});}
+
+async function envoyerFichierExtra(e){e.preventDefault();const f=document.getElementById("extraFichier").files[0],etat=document.getElementById("etatExtra");if(!f||!utilisateur)return;if(f.size>20*1024*1024){etat.textContent="Fichier trop volumineux (20 Mo maximum).";return;}const b=e.currentTarget.querySelector("button");b.disabled=true;try{const path=utilisateur.id+"/partage-"+Date.now()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_");const up=await client.storage.from("fichiers-chat").upload(path,f,{contentType:f.type||"application/octet-stream"});if(up.error)throw up.error;const url=client.storage.from("fichiers-chat").getPublicUrl(path).data.publicUrl;const {error}=await client.from("extras_chat").insert({type:"fichier",titre:f.name,description:"Fichier partagé",auteur_id:utilisateur.id,auteur_pseudo:pseudoActuel,donnees:{url,nom:f.name,taille:f.size,mime:f.type}});if(error)throw error;etat.textContent="Fichier envoyé.";e.currentTarget.reset();await chargerElementsExtra("fichier");}catch(err){etat.textContent="Erreur : "+err.message;}finally{b.disabled=false;}}
 
 function initialiserMiniJeuxExtra(){
  const zone=document.getElementById("zoneMiniJeu");
